@@ -83,7 +83,7 @@
             </td>
             <td class="py-3">
               <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold
-                {{ $ord->status_pesanan === 'Selesai' ? 'bg-emerald-100 text-emerald-800' : ($ord->status_pesanan === 'Pemotongan' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700') }}">
+                {{ $ord->status_pesanan === 'Dalam QC' ? 'bg-amber-100 text-amber-800' : ($ord->status_pesanan === 'Pemotongan' ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700') }}">
                 {{ $ord->status_pesanan }}
               </span>
             </td>
@@ -393,7 +393,7 @@
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1">Pesanan Target <span class="text-rose-500">*</span></label>
           <select id="edit-pm-pesanan" required class="w-full text-xs p-2.5 border border-slate-200 rounded-lg bg-white">
-            @foreach($orders ?? [] as $ord)
+            @foreach($allOrders ?? $orders ?? [] as $ord)
               <option value="{{ $ord->id_pesanan }}">Pesanan #{{ $ord->id_pesanan }} - {{ $ord->pola->nama_pola ?? $ord->jenis_pesanan }} ({{ $ord->nama_mitra ?? 'Internal' }})</option>
             @endforeach
           </select>

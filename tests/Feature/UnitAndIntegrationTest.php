@@ -36,6 +36,11 @@ class UnitAndIntegrationTest extends TestCase
 
         Pesanan::where('id_pesanan', 1)->update(['status_pesanan' => 'Selesai']);
 
+        $pemotongAfterRes = $this->actingAsRole('Pemotong')->getJson('/pemotongan');
+        $pemotongAfterRes->assertOk();
+        $this->assertSame([2, 3, 4], array_column($pemotongAfterRes->json('data.orders'), 'id_pesanan'));
+        $this->assertSame([1, 2, 3, 4], array_column($pemotongAfterRes->json('data.allOrders'), 'id_pesanan'));
+
         $dashAfterRes = $this->actingAsRole('Admin')->getJson('/dashboard');
         $dashAfterRes->assertOk();
         $dashAfterIds = array_column($dashAfterRes->json('data.edfQueue'), 'id_pesanan');

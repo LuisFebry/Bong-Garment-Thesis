@@ -25,12 +25,19 @@ class PemotonganSeriController extends Controller
 
         $users = User::whereIn('role', ['Pemotong', 'Admin'])->get();
 
-        // EDF Scheduling Queue: sorted by COALESCE(deadline_terbaru, deadline_awal) ASC
+        // EDF Scheduling Queue: active (non-done) orders sorted by COALESCE(deadline_terbaru, deadline_awal) ASC
         $orders = Pesanan::with([
             'pola',
             'sumberInisiasi',
             'penerimaanBahan.detailBahanWarna.detailRollBahan',
-        ])->orderByRaw('COALESCE(deadline_terbaru, deadline_awal) ASC')->get();
+        ])->whereNotIn('status_pesanan', ['Selesai', 'Dibatalkan'])
+            ->orderByRaw('COALESCE(deadline_terbaru, deadline_awal) ASC')
+            ->get();
+
+        // Unfiltered orders list for historical cutting edit modal (#edit-pm-pesanan)
+        $allOrders = Pesanan::with(['pola', 'sumberInisiasi'])
+            ->orderByRaw('COALESCE(deadline_terbaru, deadline_awal) ASC')
+            ->get();
 
         $warnaList = DetailBahanWarna::with('penerimaanBahan')->get();
         $rolls = DetailRollBahan::with('detailBahanWarna.penerimaanBahan')
@@ -44,11 +51,11 @@ class PemotonganSeriController extends Controller
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,
-                'data' => compact('pemotongan', 'orders', 'users', 'warnaList', 'rolls', 'allRolls'),
+                'data' => compact('pemotongan', 'orders', 'allOrders', 'users', 'warnaList', 'rolls', 'allRolls'),
             ]);
         }
 
-        return view('bong.pemotongan', compact('pemotongan', 'orders', 'users', 'warnaList', 'rolls', 'allRolls'));
+        return view('bong.pemotongan', compact('pemotongan', 'orders', 'allOrders', 'users', 'warnaList', 'rolls', 'allRolls'));
     }
 
     public function store(Request $request)
