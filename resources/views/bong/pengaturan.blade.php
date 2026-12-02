@@ -56,7 +56,7 @@
             $isMe = (int)$activeUserId === (int)$u->id_user;
             $roleAccessText = [
               'Admin' => 'Akses Penuh Seluruh Modul & Pengaturan',
-              'Pemilik' => 'Mode Audit (Read-Only): Dashboard, Gudang & Laporan Eksekutif',
+              'Pemilik' => 'Akses Penuh Seluruh Modul, Dashboard Analitik & Validasi Barang Rusak',
               'Pemotong' => 'Dashboard, Antrean EDF & Pemotongan Seri',
               'QC' => 'Dashboard & Quality Control (Prototipe, Potong, Jahit Akhir)',
               'Gudang' => 'Dashboard, Penerimaan Bahan, Stok Barang Jadi & Aksesoris',
@@ -303,7 +303,7 @@
         <label class="block text-xs font-semibold text-slate-700 mb-1">Peran Otorisasi (Role) <span class="text-rose-500">*</span></label>
         <select id="add-user-role" required class="w-full text-xs p-2.5 border border-slate-200 rounded-lg bg-white font-semibold">
           <option value="Admin">Admin (Akses Penuh)</option>
-          <option value="Pemilik">Pemilik (Mode Audit Read-Only)</option>
+          <option value="Pemilik">Pemilik (Akses Penuh &amp; Validasi)</option>
           <option value="Pemotong">Pemotong (Meja Potong & Antrean EDF)</option>
           <option value="QC">QC (Inspeksi Mutu)</option>
           <option value="Gudang">Gudang (Bahan & Inventori)</option>
@@ -345,7 +345,7 @@
         <label class="block text-xs font-semibold text-slate-700 mb-1">Peran Otorisasi (Role) <span class="text-rose-500">*</span></label>
         <select id="edit-user-role" required class="w-full text-xs p-2.5 border border-slate-200 rounded-lg bg-white font-semibold">
           <option value="Admin">Admin (Akses Penuh)</option>
-          <option value="Pemilik">Pemilik (Mode Audit Read-Only)</option>
+          <option value="Pemilik">Pemilik (Akses Penuh &amp; Validasi)</option>
           <option value="Pemotong">Pemotong (Meja Potong & Antrean EDF)</option>
           <option value="QC">QC (Inspeksi Mutu)</option>
           <option value="Gudang">Gudang (Bahan & Inventori)</option>

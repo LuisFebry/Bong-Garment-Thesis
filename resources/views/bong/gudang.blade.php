@@ -333,8 +333,34 @@
     </div>
   </div>
 
+  @if(($pendingValidationsCount ?? 0) > 0)
+  <div class="p-4 rounded-xl bg-amber-50 border-2 border-amber-300 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+    <div class="flex items-start gap-3">
+      <div class="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 mt-0.5">
+        <i data-lucide="shield-alert" class="w-4 h-4"></i>
+      </div>
+      <div class="text-xs text-amber-950">
+        <div class="font-bold text-sm text-amber-900">
+          {{ $pendingValidationsCount }} Pengajuan Pengeluaran Barang Rusak Menunggu Validasi Pemilik
+        </div>
+        <p class="mt-0.5 text-amber-800">
+          @if($isOwner ?? false)
+            Sebagai <b>Pemilik</b>, silakan tinjau daftar pengajuan pada <b>Tabel 4 (Riwayat Transaksi)</b> di bawah ini lalu klik tombol <b>Validasi</b> untuk menyetujui &amp; memotong stok, atau <b>Tolak</b> jika tidak sesuai.
+          @else
+            Saldo stok barang jadi untuk pengajuan Barang Rusak belum dikurangi hingga <b>Pemilik</b> melakukan validasi pada Tabel 4 di bawah ini atau melalui Dashboard Pemilik.
+          @endif
+        </p>
+      </div>
+    </div>
+    <a href="#riwayat-stok-section" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs rounded-lg shadow-sm inline-flex items-center gap-1.5 transition-colors">
+      <i data-lucide="arrow-down-circle" class="w-3.5 h-3.5"></i>
+      <span>Lihat Antrean Validasi</span>
+    </a>
+  </div>
+  @endif
+
   <!-- 4. Riwayat Transaksi & Pengeluaran Stok Barang Jadi (Riwayat_Stok_Barang_Jadi) -->
-  <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+  <div id="riwayat-stok-section" class="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
     <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 mb-4">
       <div class="flex items-center gap-3">
         <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
@@ -342,12 +368,19 @@
         </div>
         <div>
           <h3 class="font-bold text-slate-900 text-sm">4. Riwayat Transaksi & Pengeluaran Stok Barang Jadi (<code class="font-mono text-indigo-600">Riwayat_Stok_Barang_Jadi</code>)</h3>
-          <p class="text-[11px] text-slate-500">Log pencatatan pengambilan barang oleh Mitra, penjualan Produk Abadi, alokasi QC Jahit Akhir, serta koreksi opname gudang</p>
+          <p class="text-[11px] text-slate-500">Log pencatatan pengambilan barang oleh Mitra, penjualan Produk Abadi, alokasi QC Jahit Akhir, koreksi opname, serta pengeluaran Barang Rusak (Validasi Pemilik)</p>
         </div>
       </div>
-      <span class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
-        {{ count($riwayatStok ?? []) }} Transaksi Tercatat
-      </span>
+      <div class="flex items-center gap-2">
+        @if(($pendingValidationsCount ?? 0) > 0)
+        <span class="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">
+          {{ $pendingValidationsCount }} Menunggu Validasi Pemilik
+        </span>
+        @endif
+        <span class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+          {{ count($riwayatStok ?? []) }} Transaksi Tercatat
+        </span>
+      </div>
     </div>
 
     <div class="overflow-x-auto">
@@ -366,7 +399,16 @@
         </thead>
         <tbody class="divide-y divide-slate-100">
           @forelse($riwayatStok ?? [] as $rw)
-          <tr class="hover:bg-slate-50 transition-colors">
+          @php
+            $statusValidasi = $rw->status_validasi ?? 'Disetujui';
+            $isPending = ($statusValidasi === 'Menunggu Validasi');
+            $isRejected = ($statusValidasi === 'Ditolak');
+            $isRusak = stripos((string) $rw->kategori_alasan, 'Rusak') !== false;
+            $rowClass = $isPending
+                ? 'bg-amber-50/60 hover:bg-amber-50 transition-colors'
+                : ($isRejected ? 'bg-slate-50/70 opacity-75 hover:bg-slate-100/70 transition-colors' : 'hover:bg-slate-50 transition-colors');
+          @endphp
+          <tr class="{{ $rowClass }}">
             <td class="py-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
               {{ $rw->tgl_transaksi ? $rw->tgl_transaksi->format('d/m/Y H:i') : '-' }}
             </td>
@@ -378,7 +420,7 @@
             </td>
             <td class="py-3 whitespace-nowrap">
               @if($rw->jenis_transaksi === 'KELUAR')
-                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 font-mono">
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold {{ $isPending ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-rose-50 text-rose-700 border border-rose-200' }} font-mono">
                   -{{ $rw->jumlah_pcs }} pcs (KELUAR)
                 </span>
               @else
@@ -388,10 +430,31 @@
               @endif
             </td>
             <td class="py-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">
-              {{ $rw->stok_sebelum }} &rarr; <strong class="text-slate-900">{{ $rw->stok_sesudah }} pcs</strong>
+              @if($isPending)
+                <strong class="text-slate-800">{{ $rw->stok_sebelum }} pcs</strong>
+                <span class="block text-[10px] font-sans font-semibold text-amber-700">Belum dipotong (menunggu validasi)</span>
+              @elseif($isRejected)
+                <span class="text-slate-500">{{ $rw->stok_sebelum }} pcs</span>
+                <span class="block text-[10px] font-sans text-rose-600">Ditolak &bull; stok tetap</span>
+              @else
+                {{ $rw->stok_sebelum }} &rarr; <strong class="text-slate-900">{{ $rw->stok_sesudah }} pcs</strong>
+              @endif
             </td>
             <td class="py-3 text-slate-700 font-medium">
-              {{ $rw->kategori_alasan }}
+              <span class="block">{{ $rw->kategori_alasan }}</span>
+              @if($isPending)
+                <span class="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                  <i data-lucide="clock" class="w-3 h-3"></i> Menunggu Validasi Pemilik
+                </span>
+              @elseif($isRejected)
+                <span class="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">
+                  <i data-lucide="x-circle" class="w-3 h-3"></i> Ditolak Pemilik
+                </span>
+              @elseif($isRusak)
+                <span class="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">
+                  <i data-lucide="check-circle-2" class="w-3 h-3"></i> Tervalidasi Pemilik
+                </span>
+              @endif
             </td>
             <td class="py-3">
               @if($rw->nama_mitra)
@@ -407,15 +470,40 @@
               @if($rw->keterangan)
                 <span class="block text-slate-700">{{ $rw->keterangan }}</span>
               @endif
-              <span class="text-[10px] text-slate-400">Oleh: {{ $rw->user->nama_user ?? 'Petugas Gudang' }}</span>
+              <span class="text-[10px] text-slate-400 block">Oleh: {{ $rw->user->nama_user ?? 'Petugas Gudang' }}</span>
+              @if($rw->validator || $rw->tgl_validasi)
+                <span class="text-[10px] {{ $isRejected ? 'text-rose-600' : 'text-emerald-700' }} font-medium block">
+                  {{ $isRejected ? 'Ditolak' : 'Divalidasi' }} oleh: {{ $rw->validator->nama_user ?? 'Pemilik' }}
+                  @if($rw->tgl_validasi) ({{ $rw->tgl_validasi->format('d/m/Y H:i') }}) @endif
+                </span>
+              @endif
             </td>
             <td class="py-3 text-right whitespace-nowrap">
-              <button type="button"
-                onclick="deleteRiwayatStok({{ $rw->id_riwayat_stok }}, '{{ $rw->jenis_transaksi }}', {{ $rw->jumlah_pcs }}, '{{ addslashes($rw->pola->nama_pola ?? ('Pola #'.$rw->id_pola)) }}')"
-                class="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
-                title="Hapus riwayat & batalkan perubahan stok">
-                <i data-lucide="rotate-ccw" class="w-3 h-3"></i> Hapus &amp; Reverse
-              </button>
+              <div class="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                @if(($isOwner ?? false) && $isPending && $isRusak)
+                  <button type="button"
+                    data-action="validate-barang-rusak"
+                    onclick="validateRiwayatStok({{ $rw->id_riwayat_stok }}, {{ $rw->jumlah_pcs }}, '{{ addslashes($rw->pola->nama_pola ?? ('Pola #'.$rw->id_pola)) }}', '{{ addslashes($rw->nama_warna) }}')"
+                    class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-[11px] font-semibold inline-flex items-center gap-1 shadow-sm transition-colors"
+                    title="Validasi pengeluaran Barang Rusak & potong saldo stok">
+                    <i data-lucide="check-circle" class="w-3 h-3"></i> Validasi
+                  </button>
+                  <button type="button"
+                    data-action="reject-barang-rusak"
+                    onclick="rejectRiwayatStok({{ $rw->id_riwayat_stok }}, {{ $rw->jumlah_pcs }}, '{{ addslashes($rw->pola->nama_pola ?? ('Pola #'.$rw->id_pola)) }}', '{{ addslashes($rw->nama_warna) }}')"
+                    class="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+                    title="Tolak pengajuan Barang Rusak tanpa memotong stok">
+                    <i data-lucide="x-circle" class="w-3 h-3"></i> Tolak
+                  </button>
+                @endif
+                <button type="button"
+                  onclick="deleteRiwayatStok({{ $rw->id_riwayat_stok }}, '{{ $rw->jenis_transaksi }}', {{ $rw->jumlah_pcs }}, '{{ addslashes($rw->pola->nama_pola ?? ('Pola #'.$rw->id_pola)) }}', '{{ $statusValidasi }}')"
+                  class="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+                  title="{{ ($isPending || $isRejected) ? 'Hapus pengajuan riwayat tanpa mengubah saldo stok' : 'Hapus riwayat & batalkan perubahan stok' }}">
+                  <i data-lucide="{{ ($isPending || $isRejected) ? 'trash-2' : 'rotate-ccw' }}" class="w-3 h-3"></i>
+                  {{ ($isPending || $isRejected) ? 'Hapus' : 'Hapus & Reverse' }}
+                </button>
+              </div>
             </td>
           </tr>
           @empty
@@ -471,7 +559,7 @@
 
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1">4. Jenis Transaksi Stok <span class="text-rose-500">*</span></label>
-          <select id="adj-jenis" required class="w-full text-xs p-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white font-semibold">
+          <select id="adj-jenis" onchange="toggleMitraFieldRequirement()" required class="w-full text-xs p-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 bg-white font-semibold">
             <option value="KURANG">Pengeluaran Gudang / Outbound (-)</option>
             <option value="TAMBAH">Penambahan Stok / Inbound (+)</option>
           </select>
@@ -491,7 +579,16 @@
             <option value="Terjual (Distribusi Produk Abadi)">Terjual (Distribusi Produk Abadi)</option>
             <option value="Koreksi Stok Opname Gudang">Koreksi Stok Opname Gudang</option>
             <option value="Sampel Display / Retur">Sampel Display / Retur</option>
+            <option value="Barang Rusak / Cacat Gudang">Barang Rusak / Cacat Gudang (Perlu Validasi Pemilik)</option>
           </select>
+        </div>
+      </div>
+
+      <div id="adj-rusak-notice" class="hidden p-3 rounded-lg bg-amber-50 border border-amber-300 text-[11px] text-amber-900 flex items-start gap-2">
+        <i data-lucide="shield-alert" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
+        <div>
+          <strong class="block text-amber-950">Validasi Pemilik Diperlukan</strong>
+          Pengeluaran stok karena <b>Barang Rusak</b> tidak langsung mengurangi saldo stok gudang. Pengajuan akan tercatat dengan status <b>Menunggu Validasi Pemilik</b> hingga Pemilik menekan tombol <b>Validasi</b> pada Dashboard Pemilik atau Tabel 4.
         </div>
       </div>
 
@@ -520,7 +617,7 @@
         <button type="button" onclick="closeModal('modal-adjust-stok')" class="px-4 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-lg transition-colors">
           Batal
         </button>
-        <button type="submit" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-lg shadow-sm transition-colors">
+        <button type="submit" id="btn-submit-adjust-stok" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-lg shadow-sm transition-colors">
           Simpan Transaksi Stok
         </button>
       </div>
@@ -957,9 +1054,42 @@
 
   function toggleMitraFieldRequirement() {
     const alasan = document.getElementById('adj-alasan')?.value || '';
+    const jenisSel = document.getElementById('adj-jenis');
     const mitraInp = document.getElementById('adj-nama-mitra');
     const mitraLabel = document.getElementById('adj-mitra-label');
+    const ketInp = document.getElementById('adj-keterangan');
+    const rusakNotice = document.getElementById('adj-rusak-notice');
+    const submitBtn = document.getElementById('btn-submit-adjust-stok');
     if (!mitraInp || !mitraLabel) return;
+
+    const isRusak = alasan.toLowerCase().includes('rusak');
+    if (isRusak && jenisSel) {
+      jenisSel.value = 'KURANG';
+    }
+
+    if (rusakNotice) {
+      if (isRusak) {
+        rusakNotice.classList.remove('hidden');
+      } else {
+        rusakNotice.classList.add('hidden');
+      }
+    }
+
+    if (submitBtn) {
+      if (isRusak) {
+        submitBtn.textContent = 'Ajukan Pengeluaran (Perlu Validasi Pemilik)';
+        submitBtn.className = 'px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs rounded-lg shadow-sm transition-colors';
+      } else {
+        submitBtn.textContent = 'Simpan Transaksi Stok';
+        submitBtn.className = 'px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-lg shadow-sm transition-colors';
+      }
+    }
+
+    if (ketInp) {
+      ketInp.placeholder = isRusak
+        ? 'Contoh: Kain robek / noda oli / jahitan cacat gudang'
+        : 'SJ-OUT-01 / Diambil kurir';
+    }
 
     if (alasan.toLowerCase().includes('mitra')) {
       mitraInp.required = true;
@@ -968,7 +1098,7 @@
       mitraLabel.innerHTML = '7. Nama Mitra Pengambil Barang (<code class="font-mono">nama_mitra</code>) <span class="text-rose-500">*</span>';
     } else {
       mitraInp.required = false;
-      mitraInp.placeholder = 'Pembeli Retail (Opsional)';
+      mitraInp.placeholder = isRusak ? 'Opsional (Internal Gudang)' : 'Pembeli Retail (Opsional)';
       mitraInp.className = 'w-full text-xs p-2.5 border border-slate-200 bg-white rounded-lg focus:ring-2 focus:ring-indigo-500';
       mitraLabel.innerHTML = '7. Nama Mitra / Penerima (<code class="font-mono">nama_mitra</code>) <span class="text-slate-400 font-normal">(Opsional)</span>';
     }
@@ -1339,11 +1469,68 @@
     });
   });
 
-  window.deleteRiwayatStok = function (id, jenis, qty, pola) {
-    const actionDesc = jenis === 'KELUAR'
-      ? `mengembalikan +${qty} pcs ke stok ${pola}`
-      : `membatalkan/mengurangi -${qty} pcs dari stok ${pola}`;
-    if (!confirm(`Hapus riwayat transaksi #${id} dan ${actionDesc}?`)) return;
+  window.validateRiwayatStok = function (id, qty, pola, warna) {
+    if (!confirm(`Validasi pengeluaran Barang Rusak #${id} (${pola} · ${warna}) sebesar -${qty} pcs?\nSaldo stok barang jadi akan langsung dikurangi setelah Anda menyetujui.`)) return;
+
+    fetch('/stok/riwayat/' + id + '/validate', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': csrfToken
+      }
+    })
+    .then(res => res.json())
+    .then(data => {
+      if (data.success) {
+        alert(data.message || 'Validasi Pemilik berhasil dan saldo stok telah dikurangi.');
+        window.location.reload();
+      } else {
+        alert('Gagal memvalidasi pengeluaran Barang Rusak: ' + (data.message || 'Terjadi kesalahan'));
+      }
+    })
+    .catch(err => {
+      console.error(err);
+      alert('Terjadi kesalahan saat memvalidasi pengeluaran Barang Rusak.');
+    });
+  };
+
+  window.rejectRiwayatStok = function (id, qty, pola, warna) {
+    const alasan = prompt(`Tolak pengajuan pengeluaran Barang Rusak #${id} (${pola} · ${warna}, ${qty} pcs)?\nMasukkan catatan penolakan (opsional):`, '');
+    if (alasan === null) return;
+
+    fetch('/stok/riwayat/' + id + '/reject', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': csrfToken
+      },
+      body: JSON.stringify({
+        alasan_penolakan: alasan.trim()
+      })
+    })
+    .then(res => res.json())
+    .then(data => {
+      if (data.success) {
+        alert(data.message || 'Pengajuan Barang Rusak telah ditolak. Saldo stok tidak berubah.');
+        window.location.reload();
+      } else {
+        alert('Gagal menolak pengajuan: ' + (data.message || 'Terjadi kesalahan'));
+      }
+    })
+    .catch(err => {
+      console.error(err);
+      alert('Terjadi kesalahan saat menolak pengajuan Barang Rusak.');
+    });
+  };
+
+  window.deleteRiwayatStok = function (id, jenis, qty, pola, statusValidasi) {
+    const isNotApproved = statusValidasi && statusValidasi !== 'Disetujui';
+    const confirmMsg = isNotApproved
+      ? `Hapus pengajuan riwayat #${id} (${pola}, status: ${statusValidasi}) tanpa mengubah saldo stok?`
+      : `Hapus riwayat transaksi #${id} dan ${jenis === 'KELUAR' ? `mengembalikan +${qty} pcs ke stok ${pola}` : `membatalkan/mengurangi -${qty} pcs dari stok ${pola}`}?`;
+    if (!confirm(confirmMsg)) return;
 
     fetch('/stok/riwayat/' + id + '/delete', {
       method: 'POST',

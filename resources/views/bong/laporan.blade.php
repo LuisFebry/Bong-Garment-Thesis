@@ -14,7 +14,7 @@
   $cookieAuthRole = $_COOKIE['bong_garment_auth_role'] ?? request()->cookie('bong_garment_auth_role');
   $cookieSimRole = $_COOKIE['bong_garment_role'] ?? request()->cookie('bong_garment_role');
   $effectiveViewRole = ($cookieAuthRole === 'Admin' && $cookieSimRole) ? $cookieSimRole : ($meta['printer_role'] ?? 'Admin');
-  $canEditKopSurat = ($effectiveViewRole === 'Admin');
+  $canEditKopSurat = in_array($effectiveViewRole, ['Admin', 'Pemilik'], true);
 
   $printedAt = $meta['printed_at'] ?? \Carbon\Carbon::now('Asia/Jakarta');
   $printedAtFormatted = $printedAt instanceof \Carbon\Carbon
@@ -790,7 +790,11 @@
             </thead>
             <tbody class="divide-y divide-slate-200">
               @forelse($riwayatList as $rw)
-                @php $isKeluar = ($rw->jenis_transaksi === 'KELUAR'); @endphp
+                @php
+                  $isKeluar = ($rw->jenis_transaksi === 'KELUAR');
+                  $stVal = $rw->status_validasi ?? 'Disetujui';
+                  $isRusakRw = stripos((string) $rw->kategori_alasan, 'Rusak') !== false;
+                @endphp
                 <tr>
                   <td class="py-2.5 px-3 font-mono font-bold text-indigo-700 border-r border-slate-200">
                     {{ $isKeluar ? 'OUT' : 'INB' }}-{{ str_pad((string)$rw->id_riwayat_stok, 4, '0', STR_PAD_LEFT) }}
@@ -799,6 +803,13 @@
                   <td class="py-2.5 px-3 border-r border-slate-200">
                     <div class="font-bold text-slate-900">
                       [{{ $rw->jenis_transaksi }}] {{ $rw->nama_mitra ? $rw->nama_mitra . ' — ' : '' }}{{ $rw->kategori_alasan }}
+                      @if($stVal === 'Menunggu Validasi')
+                        <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">[Menunggu Validasi Pemilik]</span>
+                      @elseif($stVal === 'Ditolak')
+                        <span class="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">[Ditolak Pemilik]</span>
+                      @elseif($isRusakRw)
+                        <span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-bold">[Tervalidasi Pemilik]</span>
+                      @endif
                     </div>
                     <div class="text-[11px] text-slate-600">
                       {{ $rw->pola->nama_pola ?? '-' }} ({{ $rw->spesifikasiUkuran->nama_ukuran ?? '-' }} / {{ $rw->nama_warna }})

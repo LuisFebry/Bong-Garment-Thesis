@@ -675,7 +675,7 @@ class UnitAndIntegrationTest extends TestCase
     }
 
     /**
-     * UI-16: RoleMiddleware blocks unauthorized roles with HTTP 403 across all restricted modules.
+     * UI-16: RoleMiddleware blocks unauthorized roles with HTTP 403 across restricted modules while granting Pemilik full access.
      */
     public function test_rbac_blocks_unauthorized_roles_with_403_across_modules(): void
     {
@@ -683,7 +683,6 @@ class UnitAndIntegrationTest extends TestCase
             'Pemotong' => ['/pesanan', '/penerimaan', '/qc', '/stok', '/laporan', '/pengaturan'],
             'QC' => ['/pesanan', '/penerimaan', '/pemotongan', '/stok', '/laporan', '/pengaturan'],
             'Gudang' => ['/pesanan', '/pemotongan', '/qc', '/laporan', '/pengaturan'],
-            'Pemilik' => ['/pesanan', '/penerimaan', '/pemotongan', '/qc', '/aksesoris', '/pengaturan'],
         ];
 
         foreach ($matrix as $role => $forbiddenRoutes) {
@@ -691,6 +690,11 @@ class UnitAndIntegrationTest extends TestCase
                 $this->actingAsRole($role)->get($route)->assertStatus(403);
                 $this->actingAsRole($role)->getJson($route)->assertStatus(403)->assertJson(['success' => false]);
             }
+        }
+
+        // Pemilik has full access across all tabs just like Admin
+        foreach (['/dashboard', '/pesanan', '/penerimaan', '/pemotongan', '/qc', '/stok', '/aksesoris', '/laporan', '/pengaturan'] as $allowedRoute) {
+            $this->actingAsRole('Pemilik')->get($allowedRoute)->assertOk();
         }
     }
 
@@ -703,9 +707,18 @@ class UnitAndIntegrationTest extends TestCase
         $this->actingAsRole('Admin', 'Pemotong')->get('/pemotongan')->assertOk();
         $this->actingAsRole('Admin', 'Pemotong')->get('/pesanan')->assertStatus(403);
 
-        // Admin simulating Pemilik: /laporan allowed (200), mutating POST blocked (403)
+        // Admin simulating Pemilik: sees Owner analytics dashboard and has full access
         $this->actingAsRole('Admin', 'Pemilik')->get('/laporan')->assertOk();
-        $this->actingAsRole('Admin', 'Pemilik')->postJson('/stok/adjust', [])
+        $this->actingAsRole('Admin', 'Pemilik')->getJson('/dashboard')
+            ->assertOk()
+            ->assertJsonStructure(['success', 'data' => ['ownerAnalytics', 'pendingValidations']]);
+        $this->actingAsRole('Admin', 'Pemilik')->postJson('/stok/thresholds', [
+            'min_stok_jadi' => 25,
+            'min_stok_aksesoris' => 550,
+        ])->assertOk();
+
+        // Admin in normal Admin mode cannot bypass Owner-only validation route
+        $this->actingAsRole('Admin', 'Admin')->postJson('/stok/riwayat/1/validate')
             ->assertStatus(403)
             ->assertJson(['success' => false]);
 
@@ -715,31 +728,84 @@ class UnitAndIntegrationTest extends TestCase
     }
 
     /**
-     * UI-18: RoleMiddleware enforces strict Read-Only mode for Pemilik across POST, PUT, PATCH, and DELETE.
+     * UI-18: Pemilik has full operational access and exclusive authority to validate/reject Barang Rusak stock deductions.
      */
-    public function test_rbac_pemilik_strict_read_only_blocks_post_put_patch_delete_with_403(): void
+    public function test_rbac_pemilik_full_access_and_exclusive_barang_rusak_validation(): void
     {
-        $this->actingAsRole('Pemilik')->get('/dashboard')->assertOk();
-        $this->actingAsRole('Pemilik')->get('/stok')->assertOk();
-        $this->actingAsRole('Pemilik')->get('/laporan')->assertOk();
+        // Pemilik can mutate thresholds and Kop Surat profile
+        $this->actingAsRole('Pemilik')->postJson('/stok/thresholds', [
+            'min_stok_jadi' => 30,
+            'min_stok_aksesoris' => 600,
+        ])->assertOk()->assertJson(['success' => true]);
 
-        $this->actingAsRole('Pemilik')->postJson('/stok/adjust', [])->assertStatus(403);
-        $this->actingAsRole('Pemilik')->post('/stok/thresholds', [])->assertStatus(403);
-        $this->actingAsRole('Pemilik')->post('/laporan/profile', [])->assertStatus(403);
+        $this->actingAsRole('Pemilik')->postJson('/laporan/profile', [
+            'nama_perusahaan' => 'BONG GARMENT OWNER',
+            'tagline' => 'KONVEKSI CMT',
+            'alamat' => 'Jl. Industri No. 18',
+            'telepon' => '(021) 5589-2410',
+            'deskripsi_sistem' => 'Sistem Manajemen Produksi CMT',
+            'kota_pengesahan' => 'Jakarta',
+        ])->assertOk()->assertJson(['success' => true]);
 
-        $middleware = new RoleMiddleware();
-        foreach (['POST', 'PUT', 'PATCH', 'DELETE'] as $method) {
-            $req = Request::create('/stok/adjust', $method, [], [
-                'bong_garment_auth_role' => 'Pemilik',
-                'bong_garment_role' => 'Pemilik',
-            ], [], [
-                'HTTP_ACCEPT' => 'application/json',
-            ]);
+        // Gudang submits Barang Rusak (-10 pcs on id_stok = 1 currently at 80) -> stock stays 80 until Pemilik validates
+        $reqRusak = $this->actingAsRole('Gudang')->postJson('/stok/adjust', [
+            'id_pola' => 1,
+            'id_spesifikasi' => 1,
+            'nama_warna' => 'Hitam Reaktif',
+            'delta_pcs' => -10,
+            'alasan_penyesuaian' => 'Barang Rusak / Cacat Gudang',
+            'keterangan' => 'Terkena noda oli rak',
+        ]);
+        $reqRusak->assertOk()->assertJson([
+            'success' => true,
+            'pending_validation' => true,
+        ]);
 
-            $response = $middleware->handle($req, fn () => response()->json(['ok' => true]), 'Admin', 'Gudang', 'Pemilik');
-            $this->assertSame(403, $response->getStatusCode(), "Expected 403 for Pemilik {$method}");
-            $this->assertStringContainsString('Read-Only', (string) $response->getContent());
+        $this->assertSame(80, (int) StokBarangJadi::findOrFail(1)->jumlah_stok_pcs);
+        $pendingRow = RiwayatStokBarangJadi::orderBy('id_riwayat_stok', 'desc')->firstOrFail();
+        $this->assertSame('Menunggu Validasi', $pendingRow->status_validasi);
+
+        // Non-Pemilik roles (including Admin!) are strictly blocked (403) from validating or rejecting
+        foreach (['Admin', 'Gudang', 'Pemotong', 'QC'] as $nonOwner) {
+            $this->actingAsRole($nonOwner)->postJson("/stok/riwayat/{$pendingRow->id_riwayat_stok}/validate")->assertStatus(403);
+            $this->actingAsRole($nonOwner)->postJson("/stok/riwayat/{$pendingRow->id_riwayat_stok}/reject")->assertStatus(403);
         }
+
+        // Pemilik validates -> stock deducted from 80 to 70, validator recorded
+        $valRes = $this->actingAsRole('Pemilik')->postJson("/stok/riwayat/{$pendingRow->id_riwayat_stok}/validate");
+        $valRes->assertOk()->assertJson(['success' => true]);
+
+        $this->assertSame(70, (int) StokBarangJadi::findOrFail(1)->jumlah_stok_pcs);
+        $pendingRow->refresh();
+        $this->assertSame('Disetujui', $pendingRow->status_validasi);
+        $this->assertSame(2, (int) $pendingRow->id_user_validator);
+        $this->assertNotNull($pendingRow->tgl_validasi);
+        $this->assertSame(80, (int) $pendingRow->stok_sebelum);
+        $this->assertSame(70, (int) $pendingRow->stok_sesudah);
+
+        // Second Barang Rusak (-5 pcs) rejected by Pemilik -> stock remains 70; deleting rejected row does NOT alter stock
+        $reqRusak2 = $this->actingAsRole('Gudang')->postJson('/stok/adjust', [
+            'id_pola' => 1,
+            'id_spesifikasi' => 1,
+            'nama_warna' => 'Hitam Reaktif',
+            'delta_pcs' => -5,
+            'alasan_penyesuaian' => 'Barang Rusak / Cacat Gudang',
+            'keterangan' => 'Klaim salah hitung',
+        ]);
+        $reqRusak2->assertOk();
+        $pendingRow2 = RiwayatStokBarangJadi::orderBy('id_riwayat_stok', 'desc')->firstOrFail();
+
+        $rejRes = $this->actingAsRole('Pemilik')->postJson("/stok/riwayat/{$pendingRow2->id_riwayat_stok}/reject", [
+            'alasan_penolakan' => 'Masih bisa dirework',
+        ]);
+        $rejRes->assertOk()->assertJson(['success' => true]);
+        $pendingRow2->refresh();
+        $this->assertSame('Ditolak', $pendingRow2->status_validasi);
+        $this->assertSame(70, (int) StokBarangJadi::findOrFail(1)->jumlah_stok_pcs);
+
+        // Deleting a rejected/pending row must NOT reverse or inflate stock
+        $this->actingAsRole('Gudang')->postJson("/stok/riwayat/{$pendingRow2->id_riwayat_stok}/delete")->assertOk();
+        $this->assertSame(70, (int) StokBarangJadi::findOrFail(1)->jumlah_stok_pcs);
     }
 
     /**

@@ -31,8 +31,8 @@ Route::middleware(RoleMiddleware::class . ':Admin,Pemilik,Pemotong,QC,Gudang')->
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 });
 
-// Pola & 11-Metric Specifications: Admin, Pemotong, Gudang
-Route::prefix('pola')->middleware(RoleMiddleware::class . ':Admin,Pemotong,Gudang')->group(function () {
+// Pola & 11-Metric Specifications: Admin, Pemilik, Pemotong, Gudang
+Route::prefix('pola')->middleware(RoleMiddleware::class . ':Admin,Pemilik,Pemotong,Gudang')->group(function () {
     Route::get('/', [PolaController::class, 'index'])->name('pola.index');
     Route::get('/{id}', [PolaController::class, 'show'])->name('pola.show');
     Route::post('/', [PolaController::class, 'store'])->name('pola.store');
@@ -40,8 +40,8 @@ Route::prefix('pola')->middleware(RoleMiddleware::class . ':Admin,Pemotong,Gudan
     Route::post('/{id}/delete', [PolaController::class, 'destroy'])->name('pola.delete');
 });
 
-// Pesanan & EDF Deadline Management: Admin
-Route::prefix('pesanan')->middleware(RoleMiddleware::class . ':Admin')->group(function () {
+// Pesanan & EDF Deadline Management: Admin, Pemilik
+Route::prefix('pesanan')->middleware(RoleMiddleware::class . ':Admin,Pemilik')->group(function () {
     Route::get('/', [PesananController::class, 'index'])->name('pesanan.index');
     Route::post('/', [PesananController::class, 'store'])->name('pesanan.store');
     Route::post('/{id}/update', [PesananController::class, 'update'])->name('pesanan.update');
@@ -51,8 +51,8 @@ Route::prefix('pesanan')->middleware(RoleMiddleware::class . ':Admin')->group(fu
     Route::post('/{id}/delete', [PesananController::class, 'destroy'])->name('pesanan.delete');
 });
 
-// Penerimaan Bahan & Supplier Registration: Admin, Gudang
-Route::prefix('penerimaan')->middleware(RoleMiddleware::class . ':Admin,Gudang')->group(function () {
+// Penerimaan Bahan & Supplier Registration: Admin, Pemilik, Gudang
+Route::prefix('penerimaan')->middleware(RoleMiddleware::class . ':Admin,Pemilik,Gudang')->group(function () {
     Route::get('/', [PenerimaanBahanController::class, 'index'])->name('penerimaan.index');
     Route::post('/', [PenerimaanBahanController::class, 'store'])->name('penerimaan.store');
     Route::post('/{id}/update', [PenerimaanBahanController::class, 'update'])->name('penerimaan.update');
@@ -64,8 +64,8 @@ Route::prefix('penerimaan')->middleware(RoleMiddleware::class . ':Admin,Gudang')
     Route::post('/roll/{id}/delete', [PenerimaanBahanController::class, 'destroyRoll'])->name('penerimaan.roll.delete');
 });
 
-// Master Lookup & Supplier Management: Accessible to Admin, Gudang, and Pemotong directly from operational forms
-Route::middleware(RoleMiddleware::class . ':Admin,Gudang,Pemotong')->group(function () {
+// Master Lookup & Supplier Management: Accessible to Admin, Pemilik, Gudang, and Pemotong directly from operational forms
+Route::middleware(RoleMiddleware::class . ':Admin,Pemilik,Gudang,Pemotong')->group(function () {
     Route::post('/supplier', [PenerimaanBahanController::class, 'storeSupplier'])->name('supplier.store');
     Route::post('/supplier/{id}/update', [PengaturanController::class, 'updateSupplier'])->name('supplier.update');
     Route::post('/supplier/{id}/delete', [PengaturanController::class, 'destroySupplier'])->name('supplier.delete');
@@ -88,16 +88,16 @@ Route::middleware(RoleMiddleware::class . ':Admin,Gudang,Pemotong')->group(funct
     Route::post('/pengaturan/supplier/{id}/delete', [PengaturanController::class, 'destroySupplier'])->name('pengaturan.supplier.delete');
 });
 
-// Pemotongan Seri: Admin, Pemotong
-Route::prefix('pemotongan')->middleware(RoleMiddleware::class . ':Admin,Pemotong')->group(function () {
+// Pemotongan Seri: Admin, Pemilik, Pemotong
+Route::prefix('pemotongan')->middleware(RoleMiddleware::class . ':Admin,Pemilik,Pemotong')->group(function () {
     Route::get('/', [PemotonganSeriController::class, 'index'])->name('pemotongan.index');
     Route::post('/', [PemotonganSeriController::class, 'store'])->name('pemotongan.store');
     Route::post('/{id}/update', [PemotonganSeriController::class, 'update'])->name('pemotongan.update');
     Route::post('/{id}/delete', [PemotonganSeriController::class, 'destroy'])->name('pemotongan.delete');
 });
 
-// Multi-Stage Quality Control: Admin, QC
-Route::prefix('qc')->middleware(RoleMiddleware::class . ':Admin,QC')->group(function () {
+// Multi-Stage Quality Control: Admin, Pemilik, QC
+Route::prefix('qc')->middleware(RoleMiddleware::class . ':Admin,Pemilik,QC')->group(function () {
     Route::get('/', [QcController::class, 'index'])->name('qc.index');
     Route::post('/', [QcController::class, 'store'])->name('qc.store');
     Route::post('/{id}/update', [QcController::class, 'update'])->name('qc.update');
@@ -105,8 +105,8 @@ Route::prefix('qc')->middleware(RoleMiddleware::class . ':Admin,QC')->group(func
     Route::post('/{id}/complete-rework', [QcController::class, 'completeRework'])->name('qc.complete_rework');
 });
 
-// Stok Barang Jadi: Admin, Gudang, Pemilik (Pemilik can view, POST mutations blocked by RoleMiddleware)
-Route::prefix('stok')->middleware(RoleMiddleware::class . ':Admin,Gudang,Pemilik')->group(function () {
+// Stok Barang Jadi: Admin, Pemilik, Gudang
+Route::prefix('stok')->middleware(RoleMiddleware::class . ':Admin,Pemilik,Gudang')->group(function () {
     Route::get('/', [StokBarangJadiController::class, 'index'])->name('stok.index');
     Route::post('/adjust', [StokBarangJadiController::class, 'adjustStock'])->name('stok.adjust');
     Route::post('/thresholds', [StokBarangJadiController::class, 'updateThresholds'])->name('stok.thresholds');
@@ -115,8 +115,14 @@ Route::prefix('stok')->middleware(RoleMiddleware::class . ':Admin,Gudang,Pemilik
     Route::post('/{id}/delete', [StokBarangJadiController::class, 'destroy'])->name('stok.delete');
 });
 
-// Aksesoris & Inventory: Admin, Gudang
-Route::prefix('aksesoris')->middleware(RoleMiddleware::class . ':Admin,Gudang')->group(function () {
+// Validasi Pengeluaran Stok Barang Rusak: Khusus Pemilik (Owner-Only)
+Route::prefix('stok')->middleware(RoleMiddleware::class . ':Pemilik')->group(function () {
+    Route::post('/riwayat/{id}/validate', [StokBarangJadiController::class, 'validateRiwayat'])->name('stok.riwayat.validate');
+    Route::post('/riwayat/{id}/reject', [StokBarangJadiController::class, 'rejectRiwayat'])->name('stok.riwayat.reject');
+});
+
+// Aksesoris & Inventory: Admin, Pemilik, Gudang
+Route::prefix('aksesoris')->middleware(RoleMiddleware::class . ':Admin,Pemilik,Gudang')->group(function () {
     Route::get('/', [AksesorisController::class, 'index'])->name('aksesoris.index');
     Route::post('/', [AksesorisController::class, 'store'])->name('aksesoris.store');
     Route::post('/pola-mapping', [AksesorisController::class, 'storePolaMapping'])->name('aksesoris.pola_mapping.store');
@@ -126,14 +132,14 @@ Route::prefix('aksesoris')->middleware(RoleMiddleware::class . ':Admin,Gudang')-
     Route::post('/{id}/delete', [AksesorisController::class, 'destroy'])->name('aksesoris.delete');
 });
 
-// Laporan Eksekutif: Admin, Pemilik (Pemilik blocked from POST by RoleMiddleware)
+// Laporan Eksekutif: Admin, Pemilik
 Route::prefix('laporan')->middleware(RoleMiddleware::class . ':Admin,Pemilik')->group(function () {
     Route::get('/', [LaporanEksekutifController::class, 'index'])->name('laporan.index');
     Route::post('/profile', [LaporanEksekutifController::class, 'updateProfile'])->name('laporan.profile.update');
 });
 
-// Pengaturan Sistem, Manajemen Pengguna & Reset Produksi: Admin
-Route::prefix('pengaturan')->middleware(RoleMiddleware::class . ':Admin')->group(function () {
+// Pengaturan Sistem, Manajemen Pengguna & Reset Produksi: Admin, Pemilik
+Route::prefix('pengaturan')->middleware(RoleMiddleware::class . ':Admin,Pemilik')->group(function () {
     Route::get('/', [PengaturanController::class, 'index'])->name('pengaturan.index');
     Route::post('/user', [PengaturanController::class, 'storeUser'])->name('pengaturan.user.store');
     Route::post('/user/{id}/update', [PengaturanController::class, 'updateUser'])->name('pengaturan.user.update');

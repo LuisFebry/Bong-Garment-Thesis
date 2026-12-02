@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use App\Http\Middleware\RoleMiddleware;
 use App\Models\StokBarangJadi;
 use App\Models\RiwayatStokBarangJadi;
 use App\Models\Pesanan;
@@ -15,6 +16,23 @@ use App\Models\Supplier;
 
 class StokBarangJadiController extends Controller
 {
+    private function resolveUserId(Request $request): int
+    {
+        $cookieId = $_COOKIE['bong_garment_user_id'] ?? $request->cookie('bong_garment_user_id');
+        if ($cookieId && is_numeric($cookieId)) {
+            return (int) $cookieId;
+        }
+        if (session('auth_user_id')) {
+            return (int) session('auth_user_id');
+        }
+        $legacyCookieId = $_COOKIE['bong_user_id'] ?? $request->cookie('bong_user_id');
+        if ($legacyCookieId && is_numeric($legacyCookieId)) {
+            return (int) $legacyCookieId;
+        }
+
+        return 1;
+    }
+
     public static function getThresholds(): array
     {
         $defaults = [
@@ -64,6 +82,9 @@ class StokBarangJadiController extends Controller
 
     public function index(Request $request)
     {
+        $activeRole = RoleMiddleware::resolveActiveRole($request) ?? 'Admin';
+        $isOwner = ($activeRole === 'Pemilik');
+
         $stok = StokBarangJadi::with(['pola', 'spesifikasiUkuran'])
             ->orderBy('tgl_update_terakhir', 'desc')
             ->get();
@@ -74,12 +95,19 @@ class StokBarangJadiController extends Controller
         $thresholds = self::getThresholds();
 
         $riwayatStok = collect();
+        $pendingValidationsCount = 0;
         if (Schema::hasTable('Riwayat_Stok_Barang_Jadi')) {
-            $riwayatStok = RiwayatStokBarangJadi::with(['pola', 'spesifikasiUkuran', 'user'])
+            $query = RiwayatStokBarangJadi::with(['pola', 'spesifikasiUkuran', 'user', 'validator']);
+            if (Schema::hasColumn('Riwayat_Stok_Barang_Jadi', 'status_validasi')) {
+                $query->orderByRaw("CASE WHEN status_validasi = 'Menunggu Validasi' THEN 0 ELSE 1 END ASC");
+            }
+            $riwayatStok = $query
                 ->orderBy('tgl_transaksi', 'desc')
                 ->orderBy('id_riwayat_stok', 'desc')
                 ->limit(100)
                 ->get();
+
+            $pendingValidationsCount = $riwayatStok->filter(fn ($r) => $r->isPendingValidation())->count();
         }
 
         $mitraFromPesanan = Pesanan::whereNotNull('nama_mitra')
@@ -92,11 +120,11 @@ class StokBarangJadiController extends Controller
         if ($request->wantsJson()) {
             return response()->json([
                 'success' => true,
-                'data' => compact('stok', 'aksesoris', 'pola', 'riwayatStok', 'thresholds'),
+                'data' => compact('stok', 'aksesoris', 'pola', 'riwayatStok', 'thresholds', 'isOwner', 'pendingValidationsCount'),
             ]);
         }
 
-        return view('bong.gudang', compact('stok', 'pola', 'aksesoris', 'suppliers', 'riwayatStok', 'mitraList', 'thresholds'));
+        return view('bong.gudang', compact('stok', 'pola', 'aksesoris', 'suppliers', 'riwayatStok', 'mitraList', 'thresholds', 'isOwner', 'pendingValidationsCount'));
     }
 
     public function adjustStock(Request $request)
@@ -114,12 +142,96 @@ class StokBarangJadiController extends Controller
         $alasan = $validated['alasan_penyesuaian'] ?? 'Transaksi Gudang';
         $namaMitra = !empty($validated['nama_mitra']) ? trim($validated['nama_mitra']) : null;
         $keterangan = !empty($validated['keterangan']) ? trim($validated['keterangan']) : null;
+        $userId = $this->resolveUserId($request);
 
         if (stripos($alasan, 'Mitra') !== false && empty($namaMitra)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Nama Mitra wajib diisi ketika mencatat pengambilan barang oleh Mitra.',
             ], 422);
+        }
+
+        $isBarangRusak = stripos($alasan, 'Rusak') !== false;
+        if ($isBarangRusak) {
+            if ((int) $validated['delta_pcs'] >= 0) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Alasan Barang Rusak hanya berlaku untuk pengeluaran / pengurangan stok gudang.',
+                ], 422);
+            }
+
+            $qty = abs((int) $validated['delta_pcs']);
+
+            $result = DB::transaction(function () use ($validated, $qty, $alasan, $namaMitra, $keterangan, $userId) {
+                $stock = StokBarangJadi::where([
+                    'id_pola' => $validated['id_pola'],
+                    'id_spesifikasi' => $validated['id_spesifikasi'],
+                    'nama_warna' => $validated['nama_warna'],
+                ])->lockForUpdate()->first();
+
+                $stokSebelum = (int) ($stock->jumlah_stok_pcs ?? 0);
+
+                $pendingQty = 0;
+                if (Schema::hasTable('Riwayat_Stok_Barang_Jadi') && Schema::hasColumn('Riwayat_Stok_Barang_Jadi', 'status_validasi')) {
+                    $pendingQty = (int) RiwayatStokBarangJadi::where([
+                        'id_pola' => $validated['id_pola'],
+                        'id_spesifikasi' => $validated['id_spesifikasi'],
+                        'nama_warna' => $validated['nama_warna'],
+                        'jenis_transaksi' => 'KELUAR',
+                        'status_validasi' => 'Menunggu Validasi',
+                    ])->sum('jumlah_pcs');
+                }
+
+                if (!$stock || ($stokSebelum - $pendingQty) < $qty) {
+                    return [
+                        'error' => true,
+                        'message' => "Stok barang jadi tidak mencukupi untuk pengajuan Barang Rusak (stok tersedia {$stokSebelum} pcs, sedang menunggu validasi {$pendingQty} pcs).",
+                    ];
+                }
+
+                $riwayat = RiwayatStokBarangJadi::create([
+                    'id_stok' => $stock->id_stok,
+                    'id_pola' => $stock->id_pola,
+                    'id_spesifikasi' => $stock->id_spesifikasi,
+                    'nama_warna' => $stock->nama_warna,
+                    'jenis_transaksi' => 'KELUAR',
+                    'jumlah_pcs' => $qty,
+                    'stok_sebelum' => $stokSebelum,
+                    'stok_sesudah' => $stokSebelum,
+                    'kategori_alasan' => $alasan,
+                    'nama_mitra' => $namaMitra,
+                    'keterangan' => $keterangan,
+                    'id_user' => $userId,
+                    'tgl_transaksi' => now(),
+                    'status_validasi' => 'Menunggu Validasi',
+                    'id_user_validator' => null,
+                    'tgl_validasi' => null,
+                ]);
+
+                $stock->load(['pola', 'spesifikasiUkuran']);
+
+                return [
+                    'error' => false,
+                    'stock' => $stock,
+                    'riwayat' => $riwayat,
+                    'stok_sebelum' => $stokSebelum,
+                ];
+            });
+
+            if ($result['error']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $result['message'],
+                ], 422);
+            }
+
+            return response()->json([
+                'success' => true,
+                'pending_validation' => true,
+                'message' => "Pengajuan pengeluaran Barang Rusak sebesar {$qty} pcs berhasil dicatat dan menunggu validasi Pemilik. Saldo stok saat ini tetap {$result['stok_sebelum']} pcs hingga divalidasi.",
+                'data' => $result['stock'],
+                'riwayat' => $result['riwayat'],
+            ]);
         }
 
         $stock = StokBarangJadi::firstOrNew([
@@ -141,8 +253,6 @@ class StokBarangJadiController extends Controller
         $stock->tgl_update_terakhir = now();
         $stock->save();
 
-        $userId = session('auth_user_id') ?: ($request->cookie('bong_user_id') ? (int) $request->cookie('bong_user_id') : 1);
-
         if (Schema::hasTable('Riwayat_Stok_Barang_Jadi')) {
             RiwayatStokBarangJadi::create([
                 'id_stok' => $stock->id_stok,
@@ -158,6 +268,7 @@ class StokBarangJadiController extends Controller
                 'keterangan' => $keterangan,
                 'id_user' => $userId,
                 'tgl_transaksi' => now(),
+                'status_validasi' => 'Disetujui',
             ]);
         }
 
@@ -173,6 +284,144 @@ class StokBarangJadiController extends Controller
             'success' => true,
             'message' => "{$jenisText}{$alasanText} berhasil disimpan ke Riwayat_Stok_Barang_Jadi. Sisa stok: {$stock->jumlah_stok_pcs} pcs.",
             'data' => $stock,
+        ]);
+    }
+
+    public function validateRiwayat(Request $request, $id)
+    {
+        if (RoleMiddleware::resolveActiveRole($request) !== 'Pemilik') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses ditolak. Validasi penghapusan stok Barang Rusak hanya dapat dilakukan oleh Pemilik.',
+            ], 403);
+        }
+
+        $validatorId = $this->resolveUserId($request);
+
+        $result = DB::transaction(function () use ($id, $validatorId) {
+            $riwayat = RiwayatStokBarangJadi::with('pola')->lockForUpdate()->findOrFail($id);
+
+            if (!$riwayat->isPendingValidation()) {
+                return [
+                    'error' => true,
+                    'status' => 422,
+                    'message' => "Riwayat transaksi #{$id} sudah diproses sebelumnya dengan status: {$riwayat->status_validasi}.",
+                ];
+            }
+
+            $stock = null;
+            if ($riwayat->id_stok) {
+                $stock = StokBarangJadi::where('id_stok', $riwayat->id_stok)->lockForUpdate()->first();
+            }
+            if (!$stock) {
+                $stock = StokBarangJadi::where([
+                    'id_pola' => $riwayat->id_pola,
+                    'id_spesifikasi' => $riwayat->id_spesifikasi,
+                    'nama_warna' => $riwayat->nama_warna,
+                ])->lockForUpdate()->first();
+            }
+
+            $qty = (int) $riwayat->jumlah_pcs;
+            $stokSebelum = $stock ? (int) $stock->jumlah_stok_pcs : 0;
+
+            if (!$stock || $stokSebelum < $qty) {
+                return [
+                    'error' => true,
+                    'status' => 422,
+                    'message' => "Validasi gagal: saldo stok saat ini ({$stokSebelum} pcs) tidak mencukupi untuk dikurangi {$qty} pcs.",
+                ];
+            }
+
+            $stokSesudah = $stokSebelum - $qty;
+            $stock->jumlah_stok_pcs = $stokSesudah;
+            $stock->tgl_update_terakhir = now();
+            $stock->save();
+
+            $riwayat->id_stok = $stock->id_stok;
+            $riwayat->stok_sebelum = $stokSebelum;
+            $riwayat->stok_sesudah = $stokSesudah;
+            $riwayat->status_validasi = 'Disetujui';
+            $riwayat->id_user_validator = $validatorId;
+            $riwayat->tgl_validasi = now();
+            $riwayat->save();
+
+            $polaNama = $riwayat->pola->nama_pola ?? ('Pola #' . $riwayat->id_pola);
+
+            return [
+                'error' => false,
+                'riwayat' => $riwayat->load(['pola', 'spesifikasiUkuran', 'user', 'validator']),
+                'message' => "Validasi Pemilik berhasil! Pengeluaran Barang Rusak sebesar {$qty} pcs ({$polaNama} - {$riwayat->nama_warna}) telah disetujui. Saldo stok diperbarui: {$stokSebelum} -> {$stokSesudah} pcs.",
+            ];
+        });
+
+        if ($result['error']) {
+            return response()->json([
+                'success' => false,
+                'message' => $result['message'],
+            ], $result['status']);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $result['message'],
+            'data' => $result['riwayat'],
+        ]);
+    }
+
+    public function rejectRiwayat(Request $request, $id)
+    {
+        if (RoleMiddleware::resolveActiveRole($request) !== 'Pemilik') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akses ditolak. Penolakan pengajuan Barang Rusak hanya dapat dilakukan oleh Pemilik.',
+            ], 403);
+        }
+
+        $validatorId = $this->resolveUserId($request);
+        $alasanPenolakan = trim((string) $request->input('alasan_penolakan', ''));
+
+        $result = DB::transaction(function () use ($id, $validatorId, $alasanPenolakan) {
+            $riwayat = RiwayatStokBarangJadi::with('pola')->lockForUpdate()->findOrFail($id);
+
+            if (!$riwayat->isPendingValidation()) {
+                return [
+                    'error' => true,
+                    'status' => 422,
+                    'message' => "Riwayat transaksi #{$id} sudah diproses sebelumnya dengan status: {$riwayat->status_validasi}.",
+                ];
+            }
+
+            if ($alasanPenolakan !== '') {
+                $note = '[Ditolak Pemilik: ' . $alasanPenolakan . ']';
+                $combined = trim(($riwayat->keterangan ? $riwayat->keterangan . ' ' : '') . $note);
+                $riwayat->keterangan = mb_substr($combined, 0, 255);
+            }
+
+            $riwayat->status_validasi = 'Ditolak';
+            $riwayat->id_user_validator = $validatorId;
+            $riwayat->tgl_validasi = now();
+            $riwayat->save();
+
+            $polaNama = $riwayat->pola->nama_pola ?? ('Pola #' . $riwayat->id_pola);
+
+            return [
+                'error' => false,
+                'riwayat' => $riwayat->load(['pola', 'spesifikasiUkuran', 'user', 'validator']),
+                'message' => "Pengajuan pengeluaran Barang Rusak #{$riwayat->id_riwayat_stok} ({$polaNama} - {$riwayat->nama_warna}, {$riwayat->jumlah_pcs} pcs) telah ditolak oleh Pemilik. Saldo stok gudang tidak berubah.",
+            ];
+        });
+
+        if ($result['error']) {
+            return response()->json([
+                'success' => false,
+                'message' => $result['message'],
+            ], $result['status']);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $result['message'],
+            'data' => $result['riwayat'],
         ]);
     }
 
@@ -200,7 +449,7 @@ class StokBarangJadiController extends Controller
         ]);
 
         if ($delta !== 0 && Schema::hasTable('Riwayat_Stok_Barang_Jadi')) {
-            $userId = session('auth_user_id') ?: ($request->cookie('bong_user_id') ? (int) $request->cookie('bong_user_id') : 1);
+            $userId = $this->resolveUserId($request);
             RiwayatStokBarangJadi::create([
                 'id_stok' => $stock->id_stok,
                 'id_pola' => $stock->id_pola,
@@ -215,6 +464,7 @@ class StokBarangJadiController extends Controller
                 'keterangan' => 'Edit langsung pada tabel Stok Barang Jadi',
                 'id_user' => $userId,
                 'tgl_transaksi' => now(),
+                'status_validasi' => 'Disetujui',
             ]);
         }
 
@@ -232,41 +482,45 @@ class StokBarangJadiController extends Controller
         $riwayat = RiwayatStokBarangJadi::with('pola')->findOrFail($id);
 
         $result = DB::transaction(function () use ($riwayat) {
-            $stock = null;
-            if ($riwayat->id_stok) {
-                $stock = StokBarangJadi::where('id_stok', $riwayat->id_stok)->lockForUpdate()->first();
-            }
-            if (!$stock) {
-                $stock = StokBarangJadi::where([
-                    'id_pola' => $riwayat->id_pola,
-                    'id_spesifikasi' => $riwayat->id_spesifikasi,
-                    'nama_warna' => $riwayat->nama_warna,
-                ])->lockForUpdate()->first();
-            }
-
+            $wasApproved = $riwayat->isApproved();
+            $statusBefore = $riwayat->status_validasi ?? 'Disetujui';
             $qty = (int) $riwayat->jumlah_pcs;
             $jenis = $riwayat->jenis_transaksi;
             $polaNama = $riwayat->pola->nama_pola ?? ('Pola #' . $riwayat->id_pola);
+            $stock = null;
 
-            if ($jenis === 'KELUAR') {
+            if ($wasApproved) {
+                if ($riwayat->id_stok) {
+                    $stock = StokBarangJadi::where('id_stok', $riwayat->id_stok)->lockForUpdate()->first();
+                }
                 if (!$stock) {
-                    $stock = StokBarangJadi::create([
+                    $stock = StokBarangJadi::where([
                         'id_pola' => $riwayat->id_pola,
                         'id_spesifikasi' => $riwayat->id_spesifikasi,
                         'nama_warna' => $riwayat->nama_warna,
-                        'jumlah_stok_pcs' => $qty,
-                        'tgl_update_terakhir' => now(),
-                    ]);
-                } else {
-                    $stock->jumlah_stok_pcs = (int) $stock->jumlah_stok_pcs + $qty;
-                    $stock->tgl_update_terakhir = now();
-                    $stock->save();
+                    ])->lockForUpdate()->first();
                 }
-            } else {
-                if ($stock) {
-                    $stock->jumlah_stok_pcs = max(0, (int) $stock->jumlah_stok_pcs - $qty);
-                    $stock->tgl_update_terakhir = now();
-                    $stock->save();
+
+                if ($jenis === 'KELUAR') {
+                    if (!$stock) {
+                        $stock = StokBarangJadi::create([
+                            'id_pola' => $riwayat->id_pola,
+                            'id_spesifikasi' => $riwayat->id_spesifikasi,
+                            'nama_warna' => $riwayat->nama_warna,
+                            'jumlah_stok_pcs' => $qty,
+                            'tgl_update_terakhir' => now(),
+                        ]);
+                    } else {
+                        $stock->jumlah_stok_pcs = (int) $stock->jumlah_stok_pcs + $qty;
+                        $stock->tgl_update_terakhir = now();
+                        $stock->save();
+                    }
+                } else {
+                    if ($stock) {
+                        $stock->jumlah_stok_pcs = max(0, (int) $stock->jumlah_stok_pcs - $qty);
+                        $stock->tgl_update_terakhir = now();
+                        $stock->save();
+                    }
                 }
             }
 
@@ -278,15 +532,24 @@ class StokBarangJadiController extends Controller
                 'jenis' => $jenis,
                 'qty' => $qty,
                 'pola' => $polaNama,
-                'new_stock' => $stock ? (int) $stock->jumlah_stok_pcs : 0,
+                'was_approved' => $wasApproved,
+                'status_before' => $statusBefore,
+                'new_stock' => $stock ? (int) $stock->jumlah_stok_pcs : null,
             ];
         });
+
+        if (!$result['was_approved']) {
+            return response()->json([
+                'success' => true,
+                'message' => "Pengajuan riwayat #{$result['id']} ({$result['pola']}) berstatus {$result['status_before']} dihapus tanpa mengubah saldo stok.",
+            ]);
+        }
 
         $reverseAction = $result['jenis'] === 'KELUAR' ? "+{$result['qty']} pcs dikembalikan" : "-{$result['qty']} pcs dibatalkan";
 
         return response()->json([
             'success' => true,
-            'message' => "Riwayat #{$result['id']} ({$result['pola']}) dihapus dan mutasi {$reverseAction}. Stok saat ini: {$result['new_stock']} pcs.",
+            'message' => "Riwayat #{$result['id']} ({$result['pola']}) dihapus dan mutasi {$reverseAction}. Stok saat ini: " . ($result['new_stock'] ?? 0) . " pcs.",
         ]);
     }
 

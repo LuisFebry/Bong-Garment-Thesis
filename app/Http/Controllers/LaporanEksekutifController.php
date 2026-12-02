@@ -241,7 +241,7 @@ class LaporanEksekutifController extends Controller
             ->get();
 
         // Finished goods stock mutation ledger filtered by start_date/end_date on tgl_transaksi
-        $riwayatQuery = RiwayatStokBarangJadi::with(['pola', 'spesifikasiUkuran', 'user']);
+        $riwayatQuery = RiwayatStokBarangJadi::with(['pola', 'spesifikasiUkuran', 'user', 'validator']);
         if (!empty($startDate)) {
             $riwayatQuery->whereDate('tgl_transaksi', '>=', $startDate);
         }
@@ -253,9 +253,10 @@ class LaporanEksekutifController extends Controller
             ->orderBy('id_riwayat_stok', 'desc')
             ->get();
 
-        $totalOutboundTrx = $riwayatStokList->where('jenis_transaksi', 'KELUAR')->count();
-        $totalOutboundPcs = (int) $riwayatStokList->where('jenis_transaksi', 'KELUAR')->sum('jumlah_pcs');
-        $totalInboundPcs = (int) $riwayatStokList->where('jenis_transaksi', 'MASUK')->sum('jumlah_pcs');
+        $approvedRiwayat = $riwayatStokList->filter(fn ($r) => ($r->status_validasi ?? 'Disetujui') === 'Disetujui');
+        $totalOutboundTrx = $approvedRiwayat->where('jenis_transaksi', 'KELUAR')->count();
+        $totalOutboundPcs = (int) $approvedRiwayat->where('jenis_transaksi', 'KELUAR')->sum('jumlah_pcs');
+        $totalInboundPcs = (int) $approvedRiwayat->where('jenis_transaksi', 'MASUK')->sum('jumlah_pcs');
 
         // Build consolidated operational rows per order
         $consolidatedOrders = $ordersList->map(function ($ord) {

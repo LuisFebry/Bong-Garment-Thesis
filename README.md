@@ -1,6 +1,6 @@
 # Bong Garment - CMT Production & Inventory Management System
 
-A full-stack, enterprise-grade production and inventory management web application engineered for **Cut, Make, Trim (CMT)** apparel manufacturing. The system features physical fabric roll tracking (`Detail_Roll_Bahan`), an **Earliest Deadline First (EDF)** dynamic priority cutting schedule (`Pesanan`), an 11-metric garment dimension matrix (`Spesifikasi_Ukuran`), multi-stage Quality Control (`QC`) with rework workflows, perpetual finished goods inventory (`Stok_Barang_Jadi`) with configurable global low-stock thresholds, and a reversible finished goods transaction ledger with client tracking (`Riwayat_Stok_Barang_Jadi`).
+A full-stack, enterprise-grade production and inventory management web application engineered for **Cut, Make, Trim (CMT)** apparel manufacturing. The system features physical fabric roll tracking (`Detail_Roll_Bahan`), an **Earliest Deadline First (EDF)** dynamic priority cutting schedule (`Pesanan`), an 11-metric garment dimension matrix (`Spesifikasi_Ukuran`), multi-stage Quality Control (`QC`) with rework workflows, perpetual finished goods inventory (`Stok_Barang_Jadi`) with configurable global low-stock thresholds, a reversible finished goods transaction ledger with client tracking and Owner-validated damaged-goods (`Barang Rusak`) approval (`Riwayat_Stok_Barang_Jadi`), and a dedicated **Owner Analytics Dashboard** featuring interactive daily/monthly Chart.js graphs and top-popular rankings.
 
 This repository contains the software implementation for an undergraduate thesis at **Universitas Tarumanagara (UNTAR)**, Faculty of Information Technology, Department of Information Systems.
 
@@ -22,6 +22,7 @@ flowchart TB
         subgraph UIComponents["User Interface & Templates"]
             Blade["Laravel Blade 11 Engine<br/>(Component-Driven Views & Slots)"]
             Tailwind["Tailwind CSS 3.4 CDN<br/>(Responsive Garment UI Palette)"]
+            ChartJS["Chart.js 4.4 CDN<br/>(Owner Analytics Graphs)"]
             Lucide["Lucide Icons CDN<br/>(Dynamic SVG Indicators)"]
             Fonts["Google Fonts<br/>(Inter & JetBrains Mono)"]
         end
@@ -48,13 +49,13 @@ flowchart TB
         
         subgraph DomainControllers["Operational Domain Controllers"]
             AuthC["AuthController<br/>(User Session & Auth)"]
-            DashC["DashboardController<br/>(Factory KPIs & EDF Queue)"]
+            DashC["DashboardController<br/>(Ops KPIs & Owner Analytics)"]
             PesananC["PesananController<br/>(Order Intake & Audit Revisions)"]
             PolaC["PolaController<br/>(11-Metric Pattern Matrix)"]
             PenerimaanC["PenerimaanBahanController<br/>(Multi-Roll Physical Intake)"]
             PotongC["PemotonganSeriController<br/>(Spreading, Ply & Consumption)"]
             QcC["QcController<br/>(3-Stage QC & Rework Dispatch)"]
-            StokC["StokBarangJadiController<br/>(Perpetual Stock & Outbound)"]
+            StokC["StokBarangJadiController<br/>(Perpetual Stock & Owner Validation)"]
             AccC["AksesorisController<br/>(Trims Stock & BOM Mapping)"]
             LaporanC["LaporanEksekutifController<br/>(5 Formal Rekapan & Exports)"]
             SettingC["PengaturanController<br/>(Staff RBAC & Database Modes)"]
@@ -75,7 +76,7 @@ flowchart TB
             T_Potong["Pemotongan & Gelaran<br/>(Ply & Yield Tracking)"]
             T_QC["Inspeksi QC & Rework<br/>(3-Stage Defect Logs)"]
             T_Stok["Stok Barang Jadi<br/>(Perpetual Warehousing)"]
-            T_Riwayat["Riwayat Stok & Mitra<br/>(Outbound & Inbound Ledger)"]
+            T_Riwayat["Riwayat Stok & Validasi<br/>(Outbound, Inbound & Barang Rusak)"]
             T_Acc["Aksesoris & BOM<br/>(Per-Pattern Trim Usage)"]
         end
         ORM --> CanonicalTables
@@ -103,9 +104,10 @@ flowchart TB
 | **Backend Framework** | Laravel | `^11.0` | MVC architecture, dependency injection service container, Eloquent ORM, database migrations, seeders, and atomic transaction handling |
 | **Runtime Engine** | PHP | `^8.2 / 8.3 / 8.4 / 8.5` | High-performance modern PHP with strict typing, constructor promotion, enums, match expressions, and JIT compilation |
 | **Relational Database** | MySQL (InnoDB) | `8.0+` | Normalized 18-table relational schema, strict foreign keys (`ON DELETE RESTRICT ON UPDATE CASCADE`), decimal precision (`DECIMAL(10,2)` for physical units) |
-| **Security & Authorization** | Laravel Middleware | Custom RBAC | Role-Based Access Control (`RoleMiddleware`) guarding endpoints per division; CSRF verification; secure HTTP-only cookies; database bootstrap guard (`EnsureDatabaseMigrated`) |
+| **Security & Authorization** | Laravel Middleware | Custom RBAC | Role-Based Access Control (`RoleMiddleware`) guarding endpoints per division (full access for `Admin` & `Pemilik`, strict Owner-only guard for `Barang Rusak` validation); CSRF verification; secure HTTP-only cookies; database bootstrap guard (`EnsureDatabaseMigrated`) |
 | **Frontend Templating** | Laravel Blade | Engine 11 | Component-driven server-side rendering, layout inheritance (`layouts/app.blade.php`), slot injection, and modular view stack pushes (`@push('scripts')`) |
 | **Styling & Design System** | Tailwind CSS CDN | `3.4+` | Utility-first responsive design system, custom manufacturing color palette (`brand-50` to `brand-900`, `emerald`, `amber`, `rose`), flexbox and CSS grid layouts |
+| **Data Visualization** | Chart.js CDN | `4.4.7` | Interactive Owner Analytics Dashboard (`dashboard_pemilik.blade.php`) with daily/monthly period toggles (`Harian 14H/30H`, `Bulanan 6B/12B`), order & cutting trends, QC pass vs. defect charts, stock flow, initiation source doughnut, and defect breakdowns |
 | **Typography** | Google Fonts | Web | `Inter` (high-readability UI typography) & `JetBrains Mono` (tabular numbers, batch roll IDs, and physical measurement metrics) |
 | **Iconography** | Lucide Icons | Latest CDN | Scalable SVG operational icons embedded across sidebar navigation, status badges, and action buttons |
 | **Frontend Interactivity** | Pure JavaScript | ECMAScript 2023 | Interactive modal management (multi-roll intake, rework assignment, deadline revisions), real-time cutting yield calculators, dynamic unit switchers, and live search filters |
@@ -136,7 +138,7 @@ flowchart LR
 2. **Order Planning & EDF Queue (`Pesanan`):** Orders are mapped to master patterns (`Pola`), garment size dimensions (`Spesifikasi_Ukuran`), and fabric notes, then queued using the **Earliest Deadline First (EDF)** algorithm.
 3. **Spreading & Series Cutting (`Pemotongan_Seri`):** Fabric rolls are spread on cutting tables (`panjang_gelar`, `jumlah_tumpuk`), deducting roll balances (`kain_terpakai`) and updating roll statuses (`Tersedia`, `Dipotong`, `Habis`).
 4. **Multi-Stage QC & Rework (`QC`):** Batches are inspected across 3 checkpoints (`Prototipe`, `Potong`, `Jahit Akhir`) with defect classification (`Cacat Potong`, `Cacat Jahit`, `Cacat Bahan`), PIC assignment, and target completion dates.
-5. **Perpetual Finished Stock & Transaction Ledger (`Stok_Barang_Jadi` & `Riwayat_Stok_Barang_Jadi`):** Units from **`Produk Abadi`** orders passing final sewing QC (`Jahit Akhir`) automatically credit finished goods warehouse balances (`Request Mitra` and `Inisiatif Tren Pasar` orders remain separate and do not add to warehouse stock). Configurable global low-stock alert thresholds monitor both finished stock and trims, while outbound/inbound ledger entries capture the recipient Mitra, quantity, and timestamp with deletion and balance-reversal support.
+5. **Perpetual Finished Stock, Transaction Ledger & Owner Validation (`Stok_Barang_Jadi` & `Riwayat_Stok_Barang_Jadi`):** Units from **`Produk Abadi`** orders passing final sewing QC (`Jahit Akhir`) automatically credit finished goods warehouse balances (`Request Mitra` and `Inisiatif Tren Pasar` orders remain separate and do not add to warehouse stock). Configurable global low-stock alert thresholds monitor both finished stock and trims, while outbound/inbound ledger entries capture the recipient Mitra, quantity, and timestamp with deletion and balance-reversal support. Stock removal requests marked **`Barang Rusak / Cacat Gudang`** enter with `status_validasi = 'Menunggu Validasi'` without deducting stock until explicitly approved (`Disetujui`) or rejected (`Ditolak`) by **`Pemilik`** (deleting pending/rejected rows leaves stock untouched).
 
 ---
 
@@ -254,8 +256,13 @@ erDiagram
         string keterangan "No. surat jalan / catatan"
         int id_user FK
         datetime tgl_transaksi
+        string status_validasi "Disetujui, Menunggu Validasi, Ditolak"
+        int id_user_validator FK
+        datetime tgl_validasi
     }
 ```
+
+> **Schema Upgrade Note:** The Owner validation columns (`status_validasi`, `id_user_validator`, `tgl_validasi`) are added to `Riwayat_Stok_Barang_Jadi` via additive migration `2026_12_02_000001_add_validation_columns_to_riwayat_stok_barang_jadi.php` (and idempotently guarded in `EnsureDatabaseMigrated`), preserving the **18 canonical tables** and allowing live MySQL databases to upgrade safely via `php artisan migrate --force` without losing operational data.
 
 ---
 
@@ -276,7 +283,7 @@ WHERE status_pesanan IN ('Antrean', 'Pemotongan')
 ORDER BY COALESCE(deadline_terbaru, deadline_awal) ASC;
 ```
 
-- **Dynamic Priority Sorting:** The cutting floor antrean automatically sorts all active orders (`Antrean`, `Pemotongan`) by `COALESCE(deadline_terbaru, deadline_awal) ASC`.
+- **Dynamic Priority Sorting:** The cutting floor antrean (`/pemotongan`) automatically excludes completed/cancelled orders (`Selesai`, `Dibatalkan`) and sorts all active orders by `COALESCE(deadline_terbaru, deadline_awal) ASC` (while the operational `/dashboard` displays the top 5 active `Antrean` / `Pemotongan` orders).
 - **Revision Audit Logging:** When an order's delivery deadline is accelerated or delayed by a client, the system records `deadline_terbaru`, timestamp `tgl_perubahan_deadline`, and audit reason `alasan_perubahan_deadline`.
 - **One-Click Cutting Setup:** Selecting an order from the EDF queue automatically populates the cutting workstation form with the target pattern, color lot, and associated fabric roll.
 
@@ -289,13 +296,13 @@ The system enforces strict route protection via `RoleMiddleware`. On fresh insta
 | Role | Default Username | Default Password | Default Display Name | Scope of Permissions |
 |---|---|---|---|---|
 | **Admin** | `admin` | `admin123` | `Administrator` | **Full Access:** CRUD across all modules, record revisions, and system settings (`/pengaturan`) |
-| **Pemilik** | `pemilik` | `pemilik123` | `Pemilik Konveksi` | **Audit Mode (Read-Only):** Dashboard, Gudang, and Executive Reports (all write/edit mutations blocked) |
+| **Pemilik** | `pemilik` | `pemilik123` | `Pemilik Konveksi` | **Full Access + Owner Analytics & Exclusive Validation:** Full CRUD across all tabs (same privileges as Admin), dedicated **Owner Analytics Dashboard** (daily/monthly Chart.js graphs & top-popular rankings), and **exclusive authority** to validate or reject `Barang Rusak` stock deductions |
 | **Pemotong** | `pemotong` | `potong123` | `Kepala Pemotong` | Dashboard, EDF Queue, Roll Spreading, and Cutting Series logs |
 | **QC** | `qc` | `qc123` | `Petugas Quality Control` | Dashboard, 3-Stage Inspections (`Prototipe`, `Potong`, `Jahit Akhir`), and Rework Completion |
 | **Gudang** | `gudang` | `gudang123` | `Kepala Gudang & Inventori` | Dashboard, Fabric Inbound Receipts, Roll Registration, Finished Goods, and Accessory Trims |
 
 ### User Management & Password Updates
-Administrators can add new staff accounts, modify usernames/roles, and update passwords directly from the web interface at **Pengaturan & Pengguna (`/pengaturan`)**.
+Administrators and Owners (`Admin`, `Pemilik`) can add new staff accounts, modify usernames/roles, and update passwords directly from the web interface at **Pengaturan & Pengguna (`/pengaturan`)**.
 
 ### Admin Role View Simulator (`Mode Tampilan`)
 When logged in as an **Admin**, a **Mode Tampilan** selector appears in the top navigation header. This allows the administrator to preview navigation visibility and module access from the perspective of other roles without switching accounts or overwriting their logged-in identity.
@@ -457,8 +464,8 @@ Following the **V-Model** verification-validation methodology, the repository in
 
 | Suite File | Level | Cases | Coverage Scope |
 |---|---|---|---|
-| `tests/Feature/UnitAndIntegrationTest.php` | Unit & Integration | **19 tests** (`UI-01`–`UI-19`) | EDF priority sorting (`COALESCE(deadline_terbaru, deadline_awal) ASC`), deadline revision, atomic fabric roll deduction & IEEE-754 `round(..., 2)` boundary (`<= 0.05` &rarr; `Habis`), reverse-roll deletion, QC balance validation & `Produk Abadi`-only warehouse stock crediting, outbound Mitra guards & ledger reversal, `RoleMiddleware` `401`/`403` & `Pemilik` Read-Only enforcement, and InnoDB `ON DELETE RESTRICT` integrity checks |
-| `tests/Feature/BlackBoxSystemTest.php` | System (*Black-Box*) | **29 tests** (`BB-01`–`BB-29`) | End-to-end positive (`valid`) and negative (`invalid`, validation `422`, RBAC `403`, auth `302`/`401`) HTTP checks across `/login`, `/logout`, `/dashboard`, `/pesanan`, `/penerimaan`, `/pemotongan`, `/qc`, `/stok`, `/laporan` (including CSV & Word `.doc` export checks and Kop Surat profile updates), and `/pengaturan` |
+| `tests/Feature/UnitAndIntegrationTest.php` | Unit & Integration | **19 tests** (`UI-01`–`UI-19`) | EDF priority sorting (`COALESCE(deadline_terbaru, deadline_awal) ASC`, excluding `Selesai`/`Dibatalkan`), deadline revision, atomic fabric roll deduction & IEEE-754 `round(..., 2)` boundary (`<= 0.05` &rarr; `Habis`), reverse-roll deletion, QC balance validation & `Produk Abadi`-only warehouse stock crediting, outbound Mitra guards & ledger reversal, `RoleMiddleware` `401`/`403`, `Pemilik` full access & exclusive Owner-only `Barang Rusak` validation/rejection, and InnoDB `ON DELETE RESTRICT` integrity checks |
+| `tests/Feature/BlackBoxSystemTest.php` | System (*Black-Box*) | **29 tests** (`BB-01`–`BB-29`) | End-to-end positive (`valid`) and negative (`invalid`, validation `422`, RBAC `403`, auth `302`/`401`) HTTP checks across `/login`, `/logout`, `/dashboard` (operational KPI view + Owner Analytics Dashboard), `/pesanan`, `/penerimaan`, `/pemotongan`, `/qc`, `/stok` (including `Barang Rusak` Owner-only validation flow), `/laporan` (including CSV & Word `.doc` export checks and Kop Surat profile updates), and `/pengaturan` |
 
 ### 3. Executing Tests
 Make sure `dev` dependencies (`phpunit/phpunit` in `composer.json`) are installed (`composer install`, without `--no-dev`) and your `bong_garment_testing` MySQL database exists with grants for `DB_USERNAME`:
@@ -483,76 +490,78 @@ docker compose exec app php artisan test
 |---|---|---|---|---|
 | **Authentication & Dashboard** | | | | |
 | `GET` / `POST` | `/login`, `/logout` | `AuthController` | Public | Session authentication & credential verification |
-| `GET` | `/`, `/dashboard` | `DashboardController@index` | All Authenticated | High-level KPIs, EDF cutting priority queue, and recent QC feed |
+| `GET` | `/`, `/dashboard` | `DashboardController@index` | All Authenticated | Operational KPIs, EDF cutting priority queue, & recent QC feed (`Admin`/staff), or **Owner Analytics Dashboard** with daily/monthly Chart.js graphs, Top-5 popular leaderboards, & pending `Barang Rusak` validation queue (`Pemilik`) |
 | **Pola & 11-Metric Specifications** | | | | |
-| `GET` | `/pola` | `PolaController@index` | Admin, Pemotong, Gudang | Garment pattern catalogue with 11-metric size tables |
-| `POST` | `/pola` | `PolaController@store` | Admin, Pemotong, Gudang | Register new garment master pattern & size matrix |
-| `GET` | `/pola/{id}` | `PolaController@show` | Admin, Pemotong, Gudang | View pattern details and associated size specifications |
-| `POST` | `/pola/{id}/update` | `PolaController@update` | Admin, Pemotong, Gudang | Update pattern code, category, and size metric values |
-| `POST` | `/pola/{id}/delete` | `PolaController@destroy` | Admin, Pemotong, Gudang | Delete master pattern and its size/accessory links (guarded against active orders or stock) |
+| `GET` | `/pola` | `PolaController@index` | Admin, Pemilik, Pemotong, Gudang | Garment pattern catalogue with 11-metric size tables |
+| `POST` | `/pola` | `PolaController@store` | Admin, Pemilik, Pemotong, Gudang | Register new garment master pattern & size matrix |
+| `GET` | `/pola/{id}` | `PolaController@show` | Admin, Pemilik, Pemotong, Gudang | View pattern details and associated size specifications |
+| `POST` | `/pola/{id}/update` | `PolaController@update` | Admin, Pemilik, Pemotong, Gudang | Update pattern code, category, and size metric values |
+| `POST` | `/pola/{id}/delete` | `PolaController@destroy` | Admin, Pemilik, Pemotong, Gudang | Delete master pattern and its size/accessory links (guarded against active orders or stock) |
 | **Pesanan & EDF Deadline Management** | | | | |
-| `GET` | `/pesanan` | `PesananController@index` | Admin | Production order list and intake form |
-| `POST` | `/pesanan` | `PesananController@store` | Admin | Register new production order with initial EDF deadline |
-| `POST` | `/pesanan/{id}/update` | `PesananController@update` | Admin | Edit order parameters, assign fabric receipt note, or change status |
-| `POST` | `/pesanan/{id}/revise-deadline` | `PesananController@reviseDeadline` | Admin | Revise order delivery deadline with audit reason logging |
-| `POST` | `/pesanan/{id}/status` | `PesananController@updateStatus` | Admin | Update order manufacturing lifecycle status |
-| `POST` | `/pesanan/{id}/delete` | `PesananController@destroy` | Admin | Delete production order (guarded against active cutting series or QC logs) |
+| `GET` | `/pesanan` | `PesananController@index` | Admin, Pemilik | Production order list and intake form |
+| `POST` | `/pesanan` | `PesananController@store` | Admin, Pemilik | Register new production order with initial EDF deadline |
+| `POST` | `/pesanan/{id}/update` | `PesananController@update` | Admin, Pemilik | Edit order parameters, assign fabric receipt note, or change status |
+| `POST` | `/pesanan/{id}/revise-deadline` | `PesananController@reviseDeadline` | Admin, Pemilik | Revise order delivery deadline with audit reason logging |
+| `POST` | `/pesanan/{id}/status` | `PesananController@updateStatus` | Admin, Pemilik | Update order manufacturing lifecycle status |
+| `POST` | `/pesanan/{id}/delete` | `PesananController@destroy` | Admin, Pemilik | Delete production order (guarded against active cutting series or QC logs) |
 | **Penerimaan Bahan & Roll Tracking** | | | | |
-| `GET` | `/penerimaan` | `PenerimaanBahanController@index` | Admin, Gudang | Fabric receipt notes, color batches, and individual roll inventory |
-| `POST` | `/penerimaan` | `PenerimaanBahanController@store` | Admin, Gudang | Record supplier delivery note, color groups, and roll metrics |
-| `POST` | `/penerimaan/{id}/update` | `PenerimaanBahanController@update` | Admin, Gudang | Edit receipt note details (supplier, delivery date, fabric name) |
-| `POST` | `/penerimaan/{id}/delete` | `PenerimaanBahanController@destroy` | Admin, Gudang | Delete receipt note and cascade-delete its color lots and rolls (guarded against active orders/cuts) |
-| `POST` | `/penerimaan/warna/{id}/update` | `PenerimaanBahanController@updateWarna` | Admin, Gudang | Edit color lot name, code, or unit (`Kg`/`Yard`/`Meter`) |
-| `POST` | `/penerimaan/warna/{id}/delete` | `PenerimaanBahanController@destroyWarna` | Admin, Gudang | Delete color lot and its rolls (guarded against active cutting series) |
-| `POST` | `/penerimaan/warna/{id}/add-roll` | `PenerimaanBahanController@addRollToWarna` | Admin, Gudang | Add new physical rolls to an existing color lot |
-| `POST` | `/penerimaan/roll/{id}/update` | `PenerimaanBahanController@updateRoll` | Admin, Gudang | Edit roll initial/remaining size, unit, or status (`Tersedia`/`Dipotong`/`Habis`) |
-| `POST` | `/penerimaan/roll/{id}/delete` | `PenerimaanBahanController@destroyRoll` | Admin, Gudang | Delete physical roll and recalculate parent color lot totals |
+| `GET` | `/penerimaan` | `PenerimaanBahanController@index` | Admin, Pemilik, Gudang | Fabric receipt notes, color batches, and individual roll inventory |
+| `POST` | `/penerimaan` | `PenerimaanBahanController@store` | Admin, Pemilik, Gudang | Record supplier delivery note, color groups, and roll metrics |
+| `POST` | `/penerimaan/{id}/update` | `PenerimaanBahanController@update` | Admin, Pemilik, Gudang | Edit receipt note details (supplier, delivery date, fabric name) |
+| `POST` | `/penerimaan/{id}/delete` | `PenerimaanBahanController@destroy` | Admin, Pemilik, Gudang | Delete receipt note and cascade-delete its color lots and rolls (guarded against active orders/cuts) |
+| `POST` | `/penerimaan/warna/{id}/update` | `PenerimaanBahanController@updateWarna` | Admin, Pemilik, Gudang | Edit color lot name, code, or unit (`Kg`/`Yard`/`Meter`) |
+| `POST` | `/penerimaan/warna/{id}/delete` | `PenerimaanBahanController@destroyWarna` | Admin, Pemilik, Gudang | Delete color lot and its rolls (guarded against active cutting series) |
+| `POST` | `/penerimaan/warna/{id}/add-roll` | `PenerimaanBahanController@addRollToWarna` | Admin, Pemilik, Gudang | Add new physical rolls to an existing color lot |
+| `POST` | `/penerimaan/roll/{id}/update` | `PenerimaanBahanController@updateRoll` | Admin, Pemilik, Gudang | Edit roll initial/remaining size, unit, or status (`Tersedia`/`Dipotong`/`Habis`) |
+| `POST` | `/penerimaan/roll/{id}/delete` | `PenerimaanBahanController@destroyRoll` | Admin, Pemilik, Gudang | Delete physical roll and recalculate parent color lot totals |
 | **Master Lookups (Operational Direct Access)** | | | | |
-| `POST` | `/supplier` | `PenerimaanBahanController@storeSupplier` | Admin, Gudang, Pemotong | Register new fabric or trims supplier directly from input forms |
-| `POST` | `/supplier/{id}/update` | `PengaturanController@updateSupplier` | Admin, Gudang, Pemotong | Edit supplier business name, contact info, and address |
-| `POST` | `/supplier/{id}/delete` | `PengaturanController@destroySupplier` | Admin, Gudang, Pemotong | Delete supplier record (guarded against active foreign keys) |
-| `POST` | `/kategori` | `PengaturanController@storeKategori` | Admin, Gudang, Pemotong | Register garment pattern category directly from pattern modal |
-| `POST` | `/kategori/{id}/update` | `PengaturanController@updateKategori` | Admin, Gudang, Pemotong | Edit pattern category name |
-| `POST` | `/kategori/{id}/delete` | `PengaturanController@destroyKategori` | Admin, Gudang, Pemotong | Delete pattern category |
-| `POST` | `/sumber` | `PengaturanController@storeSumber` | Admin, Gudang, Pemotong | Register client order source directly from order intake form |
-| `POST` | `/sumber/{id}/update` | `PengaturanController@updateSumber` | Admin, Gudang, Pemotong | Edit order source name |
-| `POST` | `/sumber/{id}/delete` | `PengaturanController@destroySumber` | Admin, Gudang, Pemotong | Delete order source |
+| `POST` | `/supplier` | `PenerimaanBahanController@storeSupplier` | Admin, Pemilik, Gudang, Pemotong | Register new fabric or trims supplier directly from input forms |
+| `POST` | `/supplier/{id}/update` | `PengaturanController@updateSupplier` | Admin, Pemilik, Gudang, Pemotong | Edit supplier business name, contact info, and address |
+| `POST` | `/supplier/{id}/delete` | `PengaturanController@destroySupplier` | Admin, Pemilik, Gudang, Pemotong | Delete supplier record (guarded against active foreign keys) |
+| `POST` | `/kategori` | `PengaturanController@storeKategori` | Admin, Pemilik, Gudang, Pemotong | Register garment pattern category directly from pattern modal |
+| `POST` | `/kategori/{id}/update` | `PengaturanController@updateKategori` | Admin, Pemilik, Gudang, Pemotong | Edit pattern category name |
+| `POST` | `/kategori/{id}/delete` | `PengaturanController@destroyKategori` | Admin, Pemilik, Gudang, Pemotong | Delete pattern category |
+| `POST` | `/sumber` | `PengaturanController@storeSumber` | Admin, Pemilik, Gudang, Pemotong | Register client order source directly from order intake form |
+| `POST` | `/sumber/{id}/update` | `PengaturanController@updateSumber` | Admin, Pemilik, Gudang, Pemotong | Edit order source name |
+| `POST` | `/sumber/{id}/delete` | `PengaturanController@destroySumber` | Admin, Pemilik, Gudang, Pemotong | Delete order source |
 | **Pemotongan Seri & Gelaran Kain** | | | | |
-| `GET` | `/pemotongan` | `PemotonganSeriController@index` | Admin, Pemotong | Cutting queue sorted by EDF deadline and cutting series records |
-| `POST` | `/pemotongan` | `PemotonganSeriController@store` | Admin, Pemotong | Execute cutting series, spread rolls, and deduct roll balances |
-| `POST` | `/pemotongan/{id}/update` | `PemotonganSeriController@update` | Admin, Pemotong | Revise cutting series data and recalculate roll balance deductions |
-| `POST` | `/pemotongan/{id}/delete` | `PemotonganSeriController@destroy` | Admin, Pemotong | Delete cutting series with option to reverse or keep roll `"Habis"` status/stock |
+| `GET` | `/pemotongan` | `PemotonganSeriController@index` | Admin, Pemilik, Pemotong | Cutting queue sorted by EDF deadline (excluding `Selesai`/`Dibatalkan`) and cutting series records |
+| `POST` | `/pemotongan` | `PemotonganSeriController@store` | Admin, Pemilik, Pemotong | Execute cutting series, spread rolls, and deduct roll balances |
+| `POST` | `/pemotongan/{id}/update` | `PemotonganSeriController@update` | Admin, Pemilik, Pemotong | Revise cutting series data and recalculate roll balance deductions |
+| `POST` | `/pemotongan/{id}/delete` | `PemotonganSeriController@destroy` | Admin, Pemilik, Pemotong | Delete cutting series with option to reverse or keep roll `"Habis"` status/stock |
 | **Quality Control Multi-Stage & Rework** | | | | |
-| `GET` | `/qc` | `QcController@index` | Admin, QC | Multi-stage inspection queue (`Prototipe`, `Potong`, `Jahit Akhir`) |
-| `POST` | `/qc` | `QcController@store` | Admin, QC | Record QC inspection batch (auto-adds `Stok_Barang_Jadi` only for `Produk Abadi` at `Jahit Akhir`) |
-| `POST` | `/qc/{id}/update` | `QcController@update` | Admin, QC | Edit QC log quantities, defect type, and status |
-| `POST` | `/qc/{id}/delete` | `QcController@destroy` | Admin, QC | Delete QC inspection log and revert `Produk Abadi` finished-stock credit if applicable |
-| `POST` | `/qc/{id}/complete-rework` | `QcController@completeRework` | Admin, QC | Mark rework as completed with actual completion timestamp |
+| `GET` | `/qc` | `QcController@index` | Admin, Pemilik, QC | Multi-stage inspection queue (`Prototipe`, `Potong`, `Jahit Akhir`) |
+| `POST` | `/qc` | `QcController@store` | Admin, Pemilik, QC | Record QC inspection batch (auto-adds `Stok_Barang_Jadi` only for `Produk Abadi` at `Jahit Akhir`) |
+| `POST` | `/qc/{id}/update` | `QcController@update` | Admin, Pemilik, QC | Edit QC log quantities, defect type, and status |
+| `POST` | `/qc/{id}/delete` | `QcController@destroy` | Admin, Pemilik, QC | Delete QC inspection log and revert `Produk Abadi` finished-stock credit if applicable |
+| `POST` | `/qc/{id}/complete-rework` | `QcController@completeRework` | Admin, Pemilik, QC | Mark rework as completed with actual completion timestamp |
 | **Stok Barang Jadi & Riwayat Transaksi Mitra** | | | | |
-| `GET` | `/stok` | `StokBarangJadiController@index` | Admin, Gudang, Pemilik | Monitor perpetual finished stock, global low-stock thresholds, and transaction history |
-| `POST` | `/stok/adjust` | `StokBarangJadiController@adjustStock` | Admin, Gudang | Process outbound shipment with `nama_mitra` tracking & audit trail |
-| `POST` | `/stok/thresholds` | `StokBarangJadiController@updateThresholds` | Admin, Gudang | Save global low-stock alert thresholds (`min_stok_jadi`, `min_stok_aksesoris`) |
-| `POST` | `/stok/riwayat/{id}/delete` | `StokBarangJadiController@destroyRiwayat` | Admin, Gudang | Delete transaction ledger entry and reverse its `MASUK`/`KELUAR` stock balance delta |
-| `POST` | `/stok/{id}/update` | `StokBarangJadiController@update` | Admin, Gudang | Direct revision of finished stock balance |
-| `POST` | `/stok/{id}/delete` | `StokBarangJadiController@destroy` | Admin, Gudang | Delete finished goods stock row and associated ledger entries |
+| `GET` | `/stok` | `StokBarangJadiController@index` | Admin, Pemilik, Gudang | Monitor perpetual finished stock, global low-stock thresholds, transaction history, and pending `Barang Rusak` validations |
+| `POST` | `/stok/adjust` | `StokBarangJadiController@adjustStock` | Admin, Pemilik, Gudang | Process outbound shipment with `nama_mitra` tracking, or queue `Barang Rusak / Cacat Gudang` deduction (`Menunggu Validasi`) |
+| `POST` | `/stok/thresholds` | `StokBarangJadiController@updateThresholds` | Admin, Pemilik, Gudang | Save global low-stock alert thresholds (`min_stok_jadi`, `min_stok_aksesoris`) |
+| `POST` | `/stok/riwayat/{id}/validate` | `StokBarangJadiController@validateRiwayat` | **Pemilik (Owner-Only)** | Approve pending `Barang Rusak` deduction and atomically deduct `Stok_Barang_Jadi` |
+| `POST` | `/stok/riwayat/{id}/reject` | `StokBarangJadiController@rejectRiwayat` | **Pemilik (Owner-Only)** | Reject pending `Barang Rusak` request with optional note without altering stock |
+| `POST` | `/stok/riwayat/{id}/delete` | `StokBarangJadiController@destroyRiwayat` | Admin, Pemilik, Gudang | Delete transaction ledger entry (reverses stock balance only for `Disetujui` rows; pending/rejected rows do not alter stock) |
+| `POST` | `/stok/{id}/update` | `StokBarangJadiController@update` | Admin, Pemilik, Gudang | Direct revision of finished stock balance |
+| `POST` | `/stok/{id}/delete` | `StokBarangJadiController@destroy` | Admin, Pemilik, Gudang | Delete finished goods stock row and associated ledger entries |
 | **Aksesoris & Bill of Materials (BOM)** | | | | |
-| `GET` | `/aksesoris` | `AksesorisController@index` | Admin, Gudang | Manage trims inventory and BOM pattern accessory allocations |
-| `POST` | `/aksesoris` | `AksesorisController@store` | Admin, Gudang | Register new trims or accessory stock item |
-| `POST` | `/aksesoris/{id}/stock` | `AksesorisController@updateStock` | Admin, Gudang | Quick stock addition/deduction for trims inventory |
-| `POST` | `/aksesoris/{id}/update` | `AksesorisController@update` | Admin, Gudang | Edit accessory name, supplier, or unit |
-| `POST` | `/aksesoris/{id}/delete` | `AksesorisController@destroy` | Admin, Gudang | Delete accessory item |
-| `POST` | `/aksesoris/pola-mapping` | `AksesorisController@storePolaMapping` | Admin, Gudang | Map accessory requirement per garment piece (BOM) |
-| `POST` | `/aksesoris/pola-mapping/delete` | `AksesorisController@destroyPolaMapping` | Admin, Gudang | Remove BOM pattern accessory requirement |
+| `GET` | `/aksesoris` | `AksesorisController@index` | Admin, Pemilik, Gudang | Manage trims inventory and BOM pattern accessory allocations |
+| `POST` | `/aksesoris` | `AksesorisController@store` | Admin, Pemilik, Gudang | Register new trims or accessory stock item |
+| `POST` | `/aksesoris/{id}/stock` | `AksesorisController@updateStock` | Admin, Pemilik, Gudang | Quick stock addition/deduction for trims inventory |
+| `POST` | `/aksesoris/{id}/update` | `AksesorisController@update` | Admin, Pemilik, Gudang | Edit accessory name, supplier, or unit |
+| `POST` | `/aksesoris/{id}/delete` | `AksesorisController@destroy` | Admin, Pemilik, Gudang | Delete accessory item |
+| `POST` | `/aksesoris/pola-mapping` | `AksesorisController@storePolaMapping` | Admin, Pemilik, Gudang | Map accessory requirement per garment piece (BOM) |
+| `POST` | `/aksesoris/pola-mapping/delete` | `AksesorisController@destroyPolaMapping` | Admin, Pemilik, Gudang | Remove BOM pattern accessory requirement |
 | **Executive Reports & Formal Rekapan Export** | | | | |
 | `GET` | `/laporan` | `LaporanEksekutifController@index` | Admin, Pemilik | 5 formal report modes (`KONSOLIDASI`, `STOK`, `BAHAN_MASUK`, `MUTASI_KELUAR`, `QC`) with company letterhead, 2-column *Rekapan* table, signature block, and `.doc` / `.csv` / PDF exports |
-| `POST` | `/laporan/profile` | `LaporanEksekutifController@updateProfile` | Admin | Update company letterhead (*Kop Surat*) name, tagline, address, phone number, and signature city |
+| `POST` | `/laporan/profile` | `LaporanEksekutifController@updateProfile` | Admin, Pemilik | Update company letterhead (*Kop Surat*) name, tagline, address, phone number, and signature city |
 | **Pengaturan Sistem & User Administration** | | | | |
-| `GET` | `/pengaturan` | `PengaturanController@index` | Admin | User account administration, master lookups, and DB reset |
-| `POST` | `/pengaturan/user` | `PengaturanController@storeUser` | Admin | Register new staff account with assigned role |
-| `POST` | `/pengaturan/user/{id}/update` | `PengaturanController@updateUser` | Admin | Update user display names, usernames, roles, and passwords |
-| `POST` | `/pengaturan/user/{id}/delete` | `PengaturanController@destroyUser` | Admin | Delete user account (guarded against self-deletion) |
-| `POST` | `/pengaturan/reset-operational` | `PengaturanController@resetOperationalData` | Admin | Clear operational data for clean factory production |
-| `POST` | `/pengaturan/seed-sample` | `PengaturanController@seedSampleData` | Admin | Re-populate realistic 18-table CMT sample dataset |
+| `GET` | `/pengaturan` | `PengaturanController@index` | Admin, Pemilik | User account administration, master lookups, and DB reset |
+| `POST` | `/pengaturan/user` | `PengaturanController@storeUser` | Admin, Pemilik | Register new staff account with assigned role |
+| `POST` | `/pengaturan/user/{id}/update` | `PengaturanController@updateUser` | Admin, Pemilik | Update user display names, usernames, roles, and passwords |
+| `POST` | `/pengaturan/user/{id}/delete` | `PengaturanController@destroyUser` | Admin, Pemilik | Delete user account (guarded against self-deletion) |
+| `POST` | `/pengaturan/reset-operational` | `PengaturanController@resetOperationalData` | Admin, Pemilik | Clear operational data for clean factory production |
+| `POST` | `/pengaturan/seed-sample` | `PengaturanController@seedSampleData` | Admin, Pemilik | Re-populate realistic 18-table CMT sample dataset |
 
 ---
 

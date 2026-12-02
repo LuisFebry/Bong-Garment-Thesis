@@ -37,19 +37,33 @@
 
   $roleLabels = [
       'Admin' => 'Admin (Akses Penuh)',
-      'Pemilik' => 'Pemilik (Mode Audit)',
+      'Pemilik' => 'Pemilik (Akses Penuh & Validasi)',
       'Pemotong' => 'Pemotong (Cutting)',
       'QC' => 'QC (Inspeksi)',
       'Gudang' => 'Gudang (Bahan & Stok)',
   ];
 
-  $showPesanan = in_array($currentRole, ['Admin']);
-  $showPenerimaan = in_array($currentRole, ['Admin', 'Gudang']);
-  $showPemotongan = in_array($currentRole, ['Admin', 'Pemotong']);
-  $showQc = in_array($currentRole, ['Admin', 'QC']);
-  $showStok = in_array($currentRole, ['Admin', 'Gudang', 'Pemilik']);
+  $showPesanan = in_array($currentRole, ['Admin', 'Pemilik']);
+  $showPenerimaan = in_array($currentRole, ['Admin', 'Pemilik', 'Gudang']);
+  $showPemotongan = in_array($currentRole, ['Admin', 'Pemilik', 'Pemotong']);
+  $showQc = in_array($currentRole, ['Admin', 'Pemilik', 'QC']);
+  $showStok = in_array($currentRole, ['Admin', 'Pemilik', 'Gudang']);
   $showLaporan = in_array($currentRole, ['Admin', 'Pemilik']);
-  $showPengaturan = $isAdminAccount;
+  $showPengaturan = in_array($currentRole, ['Admin', 'Pemilik']);
+
+  $pendingRusakCount = 0;
+  if ($currentRole === 'Pemilik') {
+      try {
+          if (
+              \Illuminate\Support\Facades\Schema::hasTable('Riwayat_Stok_Barang_Jadi')
+              && \Illuminate\Support\Facades\Schema::hasColumn('Riwayat_Stok_Barang_Jadi', 'status_validasi')
+          ) {
+              $pendingRusakCount = \App\Models\RiwayatStokBarangJadi::where('status_validasi', 'Menunggu Validasi')->count();
+          }
+      } catch (\Throwable $e) {
+          $pendingRusakCount = 0;
+      }
+  }
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -129,29 +143,36 @@
           <span>Dashboard</span>
         </a>
 
-        <a href="{{ route('pesanan.index', [], false) }}" data-roles="Admin" style="{{ $showPesanan ? '' : 'display: none !important;' }}" class="nav-item flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('pesanan.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100' }}">
+        <a href="{{ route('pesanan.index', [], false) }}" data-roles="Admin,Pemilik" style="{{ $showPesanan ? '' : 'display: none !important;' }}" class="nav-item flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('pesanan.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100' }}">
           <i data-lucide="clipboard-list" class="w-4 h-4"></i>
           <span>Pesanan & Pola</span>
         </a>
 
-        <a href="{{ route('penerimaan.index', [], false) }}" data-roles="Admin,Gudang" style="{{ $showPenerimaan ? '' : 'display: none !important;' }}" class="nav-item flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('penerimaan.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100' }}">
+        <a href="{{ route('penerimaan.index', [], false) }}" data-roles="Admin,Pemilik,Gudang" style="{{ $showPenerimaan ? '' : 'display: none !important;' }}" class="nav-item flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('penerimaan.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100' }}">
           <i data-lucide="package-check" class="w-4 h-4"></i>
           <span>Penerimaan Bahan</span>
         </a>
 
-        <a href="{{ route('pemotongan.index', [], false) }}" data-roles="Admin,Pemotong" style="{{ $showPemotongan ? '' : 'display: none !important;' }}" class="nav-item flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('pemotongan.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100' }}">
+        <a href="{{ route('pemotongan.index', [], false) }}" data-roles="Admin,Pemilik,Pemotong" style="{{ $showPemotongan ? '' : 'display: none !important;' }}" class="nav-item flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('pemotongan.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100' }}">
           <i data-lucide="scissors" class="w-4 h-4"></i>
           <span>Pemotongan Seri</span>
         </a>
 
-        <a href="{{ route('qc.index', [], false) }}" data-roles="Admin,QC" style="{{ $showQc ? '' : 'display: none !important;' }}" class="nav-item flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('qc.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100' }}">
+        <a href="{{ route('qc.index', [], false) }}" data-roles="Admin,Pemilik,QC" style="{{ $showQc ? '' : 'display: none !important;' }}" class="nav-item flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('qc.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100' }}">
           <i data-lucide="shield-alert" class="w-4 h-4"></i>
           <span>Quality Control</span>
         </a>
 
-        <a href="{{ route('stok.index', [], false) }}" data-roles="Admin,Gudang,Pemilik" style="{{ $showStok ? '' : 'display: none !important;' }}" class="nav-item flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('stok.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100' }}">
-          <i data-lucide="boxes" class="w-4 h-4"></i>
-          <span>Gudang & Aksesoris</span>
+        <a href="{{ route('stok.index', [], false) }}" data-roles="Admin,Pemilik,Gudang" style="{{ $showStok ? '' : 'display: none !important;' }}" class="nav-item flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('stok.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100' }}">
+          <span class="flex items-center gap-3">
+            <i data-lucide="boxes" class="w-4 h-4"></i>
+            <span>Gudang & Aksesoris</span>
+          </span>
+          @if($currentRole === 'Pemilik' && $pendingRusakCount > 0)
+            <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white leading-none" title="Menunggu Validasi Barang Rusak">
+              {{ $pendingRusakCount }}
+            </span>
+          @endif
         </a>
 
         <a href="{{ route('laporan.index', [], false) }}" data-roles="Admin,Pemilik" style="{{ $showLaporan ? '' : 'display: none !important;' }}" class="nav-item flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('laporan.*') ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100' }}">
@@ -210,11 +231,19 @@
 
       <!-- Header Right: Active Account, Role View Simulator (Admin Only) & Logout -->
       <div class="flex items-center gap-3">
-        <!-- Mode Audit Indicator (for Pemilik) -->
-        <div id="audit-mode-badge" class="{{ $currentRole === 'Pemilik' ? '' : 'hidden' }} flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-xs font-medium">
-          <i data-lucide="eye" class="w-3.5 h-3.5"></i>
-          <span>Mode Audit (Read-Only)</span>
+        <!-- Owner Mode Indicator & Pending Damaged Stock Alert -->
+        @if($currentRole === 'Pemilik')
+        <div id="owner-mode-badge" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+          <span>Pemilik (Akses Penuh &amp; Validasi)</span>
         </div>
+        @if($pendingRusakCount > 0)
+        <a href="{{ route('stok.index', [], false) }}#riwayat-stok-section" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-semibold transition-colors">
+          <i data-lucide="bell-ring" class="w-3.5 h-3.5 text-amber-600"></i>
+          <span>{{ $pendingRusakCount }} Validasi Rusak</span>
+        </a>
+        @endif
+        @endif
 
         @if($isAdminAccount)
         <!-- Role View Simulator (Visible ONLY when logged in with an Admin account; keeps Admin identity while previewing role permissions) -->
@@ -223,7 +252,7 @@
           <label for="role-select" class="text-xs text-slate-500 font-medium">Mode Tampilan:</label>
           <select id="role-select" class="text-xs font-semibold bg-transparent text-indigo-900 border-none focus:ring-0 cursor-pointer pr-6 py-1">
             <option value="Admin" {{ $currentRole === 'Admin' ? 'selected' : '' }}>Admin (Akses Penuh)</option>
-            <option value="Pemilik" {{ $currentRole === 'Pemilik' ? 'selected' : '' }}>Simulasi: Pemilik (Mode Audit)</option>
+            <option value="Pemilik" {{ $currentRole === 'Pemilik' ? 'selected' : '' }}>Simulasi: Pemilik (Dashboard Analitik &amp; Validasi)</option>
             <option value="Pemotong" {{ $currentRole === 'Pemotong' ? 'selected' : '' }}>Simulasi: Pemotong (Cutting)</option>
             <option value="QC" {{ $currentRole === 'QC' ? 'selected' : '' }}>Simulasi: QC (Inspeksi)</option>
             <option value="Gudang" {{ $currentRole === 'Gudang' ? 'selected' : '' }}>Simulasi: Gudang (Bahan & Stok)</option>
@@ -303,7 +332,7 @@
           const path = window.location.pathname;
           const rolePermissions = {
             'Admin': ['*'],
-            'Pemilik': ['/', '/dashboard', '/stok', '/laporan', '/pengaturan'],
+            'Pemilik': ['*'],
             'Pemotong': ['/', '/dashboard', '/pemotongan', '/pengaturan'],
             'QC': ['/', '/dashboard', '/qc', '/pengaturan'],
             'Gudang': ['/', '/dashboard', '/penerimaan', '/stok', '/aksesoris', '/pengaturan']

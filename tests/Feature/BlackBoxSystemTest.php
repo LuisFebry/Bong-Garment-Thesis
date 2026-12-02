@@ -130,6 +130,28 @@ class BlackBoxSystemTest extends TestCase
                     'recentQc',
                 ],
             ]);
+
+        // Pemilik receives the dedicated Owner Analytics Dashboard with charts, top rankings, and pending validations
+        $this->actingAsRole('Pemilik')->get('/dashboard')
+            ->assertOk()
+            ->assertSee('Dashboard Analitik &amp; Eksekutif Pemilik', false)
+            ->assertSee('Top 5 Bahan Kain Terpopuler');
+
+        $this->actingAsRole('Pemilik')->getJson('/dashboard')
+            ->assertOk()
+            ->assertJsonStructure([
+                'success',
+                'data' => [
+                    'kpi',
+                    'ownerAnalytics' => [
+                        'summary',
+                        'timeseries' => ['daily_14', 'daily_30', 'monthly_6', 'monthly_12'],
+                        'distributions',
+                        'popular' => ['bahan', 'pola', 'mitra', 'warna', 'produk_terlaris'],
+                    ],
+                    'pendingValidations',
+                ],
+            ]);
     }
 
     /**
@@ -273,13 +295,15 @@ class BlackBoxSystemTest extends TestCase
     }
 
     /**
-     * BB-11: Pesanan rejects non-Admin roles with HTTP 403 (negative case).
+     * BB-11: Pesanan rejects unauthorized division roles with HTTP 403 while allowing Pemilik (negative case).
      */
     public function test_bb11_pesanan_denies_non_admin_roles(): void
     {
-        foreach (['Pemotong', 'Gudang', 'QC', 'Pemilik'] as $role) {
+        foreach (['Pemotong', 'Gudang', 'QC'] as $role) {
             $this->actingAsRole($role)->get('/pesanan')->assertStatus(403);
         }
+
+        $this->actingAsRole('Pemilik')->get('/pesanan')->assertOk();
     }
 
     /**
@@ -610,7 +634,7 @@ class BlackBoxSystemTest extends TestCase
     public function test_bb21_stok_index_adjust_outbound_mitra_thresholds_and_delete_riwayat(): void
     {
         $this->actingAsRole('Gudang')->get('/stok')->assertOk()->assertSee('Gudang & Stok Barang Jadi', false);
-        $this->actingAsRole('Pemilik')->get('/stok')->assertOk()->assertSee('Mode Audit (Read-Only)');
+        $this->actingAsRole('Pemilik')->get('/stok')->assertOk()->assertSee('Gudang & Stok Barang Jadi', false)->assertSee('Barang Rusak / Cacat Gudang');
 
         $adjRes = $this->actingAsRole('Gudang')->postJson('/stok/adjust', [
             'id_pola' => 1,
@@ -665,21 +689,54 @@ class BlackBoxSystemTest extends TestCase
     }
 
     /**
-     * BB-23: Stok blocks Read-Only Pemilik mutations with HTTP 403 (negative case).
+     * BB-23: Stok Barang Rusak requires Owner-only validation on /stok and Owner Dashboard before deducting stock.
      */
-    public function test_bb23_stok_blocks_pemilik_read_only_mutations(): void
+    public function test_bb23_stok_barang_rusak_requires_owner_only_validation(): void
     {
-        $this->actingAsRole('Pemilik')->postJson('/stok/adjust', [
+        $subRes = $this->actingAsRole('Gudang')->postJson('/stok/adjust', [
             'id_pola' => 1,
             'id_spesifikasi' => 1,
             'nama_warna' => 'Hitam Reaktif',
-            'delta_pcs' => 5,
-        ])->assertStatus(403);
+            'delta_pcs' => -8,
+            'alasan_penyesuaian' => 'Barang Rusak / Cacat Gudang',
+            'keterangan' => 'Sobek saat penyimpanan',
+        ]);
+        $subRes->assertOk()->assertJson(['success' => true, 'pending_validation' => true]);
+        $this->assertSame(80, (int) StokBarangJadi::findOrFail(1)->jumlah_stok_pcs);
 
-        $this->actingAsRole('Pemilik')->postJson('/stok/thresholds', [
-            'min_stok_jadi' => 10,
-            'min_stok_aksesoris' => 100,
-        ])->assertStatus(403);
+        $latest = RiwayatStokBarangJadi::orderBy('id_riwayat_stok', 'desc')->firstOrFail();
+
+        // Gudang and Admin see pending status but NOT the Owner-only validate button
+        $this->actingAsRole('Gudang')->get('/stok')
+            ->assertOk()
+            ->assertSee('Menunggu Validasi Pemilik')
+            ->assertDontSee('data-action="validate-barang-rusak"', false);
+
+        $this->actingAsRole('Admin')->get('/stok')
+            ->assertOk()
+            ->assertSee('Menunggu Validasi Pemilik')
+            ->assertDontSee('data-action="validate-barang-rusak"', false);
+
+        // Pemilik sees the validate button on BOTH /stok and /dashboard
+        $this->actingAsRole('Pemilik')->get('/stok')
+            ->assertOk()
+            ->assertSee('data-action="validate-barang-rusak"', false);
+
+        $this->actingAsRole('Pemilik')->get('/dashboard')
+            ->assertOk()
+            ->assertSee('data-action="validate-barang-rusak"', false);
+
+        // Non-Owner POST to validate returns 403
+        $this->actingAsRole('Admin')->postJson("/stok/riwayat/{$latest->id_riwayat_stok}/validate")->assertStatus(403);
+        $this->actingAsRole('Gudang')->postJson("/stok/riwayat/{$latest->id_riwayat_stok}/validate")->assertStatus(403);
+
+        // Pemilik validates -> stock deducted from 80 to 72 and marked Tervalidasi Pemilik
+        $this->actingAsRole('Pemilik')->postJson("/stok/riwayat/{$latest->id_riwayat_stok}/validate")
+            ->assertOk()
+            ->assertJson(['success' => true]);
+
+        $this->assertSame(72, (int) StokBarangJadi::findOrFail(1)->jumlah_stok_pcs);
+        $this->actingAsRole('Pemilik')->get('/stok')->assertOk()->assertSee('Tervalidasi Pemilik');
     }
 
     /**
@@ -707,7 +764,7 @@ class BlackBoxSystemTest extends TestCase
                 ->assertSee('class="doc-table', false);
         }
 
-        // Pemilik has read-only access to /laporan
+        // Pemilik has full access to /laporan
         $this->actingAsRole('Pemilik')->get('/laporan?jenis_laporan=KONSOLIDASI')
             ->assertOk()
             ->assertSee('exportLaporanExcel()', false)
@@ -767,6 +824,15 @@ class BlackBoxSystemTest extends TestCase
         ])->assertStatus(422)->assertJsonValidationErrors(['nama_perusahaan']);
 
         $this->actingAsRole('Pemilik')->postJson('/laporan/profile', [
+            'nama_perusahaan' => 'BONG GARMENT PEMILIK',
+            'tagline' => 'Tag',
+            'alamat' => 'Alamat',
+            'telepon' => '123',
+            'deskripsi_sistem' => 'Desc',
+            'kota_pengesahan' => 'Jakarta',
+        ])->assertOk()->assertJson(['success' => true]);
+
+        $this->actingAsRole('Gudang')->postJson('/laporan/profile', [
             'nama_perusahaan' => 'Blocked',
             'tagline' => 'Tag',
             'alamat' => 'Alamat',
@@ -878,8 +944,10 @@ class BlackBoxSystemTest extends TestCase
             ->assertStatus(422)
             ->assertJson(['success' => false]);
 
-        foreach (['Pemilik', 'Gudang', 'Pemotong', 'QC'] as $role) {
+        foreach (['Gudang', 'Pemotong', 'QC'] as $role) {
             $this->actingAsRole($role)->get('/pengaturan')->assertStatus(403);
         }
+
+        $this->actingAsRole('Pemilik')->get('/pengaturan')->assertOk();
     }
 }

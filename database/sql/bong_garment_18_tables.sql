@@ -260,7 +260,11 @@ CREATE TABLE IF NOT EXISTS Riwayat_Stok_Barang_Jadi (
     keterangan VARCHAR(255) NULL COMMENT 'Nomor surat jalan / catatan tambahan',
     id_user INT NULL,
     tgl_transaksi DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id_riwayat_stok)
+    status_validasi VARCHAR(30) NOT NULL DEFAULT 'Disetujui',
+    id_user_validator INT NULL,
+    tgl_validasi DATETIME NULL,
+    PRIMARY KEY (id_riwayat_stok),
+    INDEX idx_riwayat_status_validasi (status_validasi)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Performance Indexes

@@ -25,10 +25,18 @@ class RiwayatStokBarangJadi extends Model
         'keterangan',
         'id_user',
         'tgl_transaksi',
+        'status_validasi',
+        'id_user_validator',
+        'tgl_validasi',
+    ];
+
+    protected $attributes = [
+        'status_validasi' => 'Disetujui',
     ];
 
     protected $casts = [
         'tgl_transaksi' => 'datetime',
+        'tgl_validasi' => 'datetime',
         'jumlah_pcs' => 'integer',
         'stok_sebelum' => 'integer',
         'stok_sesudah' => 'integer',
@@ -52,6 +60,26 @@ class RiwayatStokBarangJadi extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'id_user', 'id_user');
+    }
+
+    public function validator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'id_user_validator', 'id_user');
+    }
+
+    public function isPendingValidation(): bool
+    {
+        return ($this->status_validasi ?? 'Disetujui') === 'Menunggu Validasi';
+    }
+
+    public function isApproved(): bool
+    {
+        return ($this->status_validasi ?? 'Disetujui') === 'Disetujui';
+    }
+
+    public function isBarangRusak(): bool
+    {
+        return stripos((string) $this->kategori_alasan, 'Rusak') !== false;
     }
 }
 

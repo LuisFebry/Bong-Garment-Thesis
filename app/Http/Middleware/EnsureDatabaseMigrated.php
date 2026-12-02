@@ -49,7 +49,26 @@ class EnsureDatabaseMigrated
                                 $table->string('keterangan', 255)->nullable();
                                 $table->unsignedBigInteger('id_user')->nullable()->index();
                                 $table->dateTime('tgl_transaksi');
+                                $table->string('status_validasi', 30)->default('Disetujui')->index();
+                                $table->unsignedBigInteger('id_user_validator')->nullable()->index();
+                                $table->dateTime('tgl_validasi')->nullable();
                             });
+                        } else {
+                            if (!Schema::hasColumn('Riwayat_Stok_Barang_Jadi', 'status_validasi')) {
+                                Schema::table('Riwayat_Stok_Barang_Jadi', function (\Illuminate\Database\Schema\Blueprint $table) {
+                                    $table->string('status_validasi', 30)->default('Disetujui')->after('tgl_transaksi')->index();
+                                });
+                            }
+                            if (!Schema::hasColumn('Riwayat_Stok_Barang_Jadi', 'id_user_validator')) {
+                                Schema::table('Riwayat_Stok_Barang_Jadi', function (\Illuminate\Database\Schema\Blueprint $table) {
+                                    $table->unsignedBigInteger('id_user_validator')->nullable()->after('status_validasi')->index();
+                                });
+                            }
+                            if (!Schema::hasColumn('Riwayat_Stok_Barang_Jadi', 'tgl_validasi')) {
+                                Schema::table('Riwayat_Stok_Barang_Jadi', function (\Illuminate\Database\Schema\Blueprint $table) {
+                                    $table->dateTime('tgl_validasi')->nullable()->after('id_user_validator');
+                                });
+                            }
                         }
                         DB::statement("ALTER TABLE Detail_Pemotongan_Warna MODIFY kain_terpakai DECIMAL(10,2) NULL");
                         DB::statement("ALTER TABLE Detail_Roll_Bahan MODIFY ukuran_awal DECIMAL(10,2) NOT NULL");
